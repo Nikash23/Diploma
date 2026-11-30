@@ -42,6 +42,23 @@ namespace XrInterior.ProjectData
             SetCurrent(project);
             return project;
         }
+        /// <summary>
+        /// Создаёт проект из снимка сканирования (FR-007). Заглушка B-03:
+        /// проект с источником Scan, снимок кладётся в SpaceSnapshots, геометрия пока не строится.
+        /// </summary>
+        public Project CreateFromScan(string name, SpaceSnapshot snapshot)
+        {
+            if (snapshot == null) throw new System.ArgumentNullException(nameof(snapshot));
+
+            var project = Create(name, ProjectSource.Scan);
+            project.SpaceSnapshots.Add(snapshot);
+
+            // TODO B-03: построить Room/Wall/Opening по snapshot.FloorBoundary и snapshot.Planes
+            // (стены по рёбрам контура со сдвигом наружу на Thickness/2, проёмы по ParentPlaneId).
+
+            Save();
+            return project;
+        }
 
         public Project Load(string projectId)
         {
@@ -50,6 +67,7 @@ namespace XrInterior.ProjectData
             SetCurrent(project);
             return project;
         }
+        
 
         public void Save()
         {

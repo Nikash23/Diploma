@@ -49,6 +49,12 @@ namespace XrInterior.ProjectData
         Project Create(string name, ProjectSource source, string buildingId = null);
 
         /// <summary>
+        /// Создаёт проект из снимка сканирования, делает его текущим и сохраняет. (FR-007, B-03)
+        /// Источник проекта - сканирование, снимок добавляется в SpaceSnapshots.
+        /// Room/Wall/Opening по снимку строятся в B-03 (пока не строятся).
+        /// </summary>
+        Project CreateFromScan(string name, SpaceSnapshot snapshot);
+        /// <summary>
         /// Загружает проект и делает его текущим. (FR-002, FR-008)
         /// Исключения: ProjectNotFoundException, ProjectFormatException, UnsupportedProjectVersionException.
         /// </summary>
