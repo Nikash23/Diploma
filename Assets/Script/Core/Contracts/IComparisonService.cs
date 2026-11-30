@@ -6,7 +6,7 @@ namespace XRInterior.Contracts
 {
     /// <summary>
     /// Сканирование и сравнение проекта с реальностью. Владелец: разработчик A.
-    /// Accept/Ignore не меняют проект напрямую: принятие проходит через ICommandService (B).
+    /// Accept/Reject не меняют проект напрямую: принятие проходит через ICommandService (B).
     /// ЗАГЛУШКА: сигнатуры согласуются с B и C.
     /// </summary>
     public interface IComparisonService
@@ -25,8 +25,8 @@ namespace XRInterior.Contracts
         /// <summary>Принять расхождение (изменение вносится командой редактора).</summary>
         void Accept(string elementId);
 
-        /// <summary>Отклонить расхождение (статус Ignored).</summary>
-        void Ignore(string elementId);
+        /// <summary>Отклонить расхождение (статус Reject).</summary>
+        void Reject(string elementId);
 
         event Action SnapshotSaved;
         event Action<IReadOnlyList<ComparisonItem>> ComparisonCompleted;

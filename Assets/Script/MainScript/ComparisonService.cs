@@ -10,7 +10,7 @@ namespace XRInterior.Reality
 {
     /// <summary>
     /// IComparisonService. Owner: developer A.
-    /// A-04: ScanAsync and SaveSnapshot work. Compare/Accept/Ignore are stubs (A-11).
+    /// A-04: ScanAsync and SaveSnapshot work. Compare/Accept/Reject (A-11).
     /// SaveSnapshot keeps the snapshot in LastSnapshot until B adds CreateFromScan.
     /// </summary>
     public class ComparisonService : MonoBehaviour, IComparisonService
@@ -110,9 +110,9 @@ namespace XRInterior.Reality
             Debug.Log($"[Compare] Accept {elementId}: not implemented yet (A-11/A-13)");
         }
 
-        public void Ignore(string elementId)
+        public void Reject(string elementId)
         {
-            Debug.Log($"[Compare] Ignore {elementId}: not implemented yet (A-11/A-13)");
+            Debug.Log($"[Compare] Reject {elementId}: not implemented yet (A-11/A-13)");
         }
     }
 }
