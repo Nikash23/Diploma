@@ -1,10 +1,11 @@
+using Meta.XR.MRUtilityKit;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using Meta.XR.MRUtilityKit;
 using UnityEngine;
-using XRInterior.Contracts;
 using XrInterior.ProjectData;
+using XrInterior.ProjectData.UnityIntegration;
+using XRInterior.Contracts;
 
 namespace XRInterior.Reality
 {
@@ -94,7 +95,18 @@ namespace XRInterior.Reality
                 if (p.Kind == SnapshotPlaneKind.Door || p.Kind == SnapshotPlaneKind.Window)
                     Debug.Log($"[Compare] opening {p.Id} parent {p.ParentPlaneId ?? "none"}");
 
-            // TODO: when B adds IProjectService.CreateFromScan, pass LastSnapshot there.
+            var host = ProjectServiceHost.Instance;
+            if (host == null || host.Service == null)
+            {
+                Debug.LogWarning("[Compare] ProjectServiceHost is not ready, snapshot kept only in LastSnapshot");
+            }
+            else
+            {
+                string name = "Scan " + DateTime.Now.ToString("yyyy-MM-dd HH-mm");
+                host.Service.CreateFromScan(name, LastSnapshot);
+                Debug.Log($"[Compare] project created from scan: {name}");
+            }
+
             SnapshotSaved?.Invoke();
         }
 
