@@ -1,13 +1,14 @@
 // XR-надстройка над ProjectPreview (B-07, часть 2, FR-103, FR-113).
 // ProjectPreview рисует проект и выполняет все действия, он не знает про XR. Этот компонент добавляет только то,
 // что зависит от XR Interaction Toolkit: хват предметов и добавленных стен лучом контроллера (выбор и перемещение),
-// выбор основных стен лучом (их можно выбрать и покрасить, но не двигать),
+// выбор основных стен, пола и потолка лучом (их можно выбрать и покрасить, но не двигать),
 // постановку XR-рига в комнату и точку, возле которой появляются новые предметы.
 // Управления с клавиатуры и кнопок контроллеров здесь нет: все действия - в меню ProjectPreview.
 // Кнопки Touch-контроллеров добавим, когда будет гарнитура.
 // Все изменения проекта выполняют EditorTools и команды (undo/redo): здесь правил нет.
 
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
@@ -25,8 +26,18 @@ namespace XrInterior.EditorXR
         [Header("XR-риг: перетащить сюда объект XR Origin (XR Rig)")]
         public Transform xrOrigin;
 
+        [Header("Диагностика")]
+        [Tooltip("Писать в Console, когда луч наводится на стену или выбирает её (пока проверяем без гарнитуры)")]
+        public bool logRayEvents = true;
+
+        [Header("VR-панель меню (создаётся сама при запуске; снимите галочку, если не нужна)")]
+        public bool createVrPanel = true;
+
         private ProjectPreview _preview;
         private bool _rigPlaced;
+        private readonly List<Collider> _wallColliders = new List<Collider>();
+        private float _nextIgnore;
+        private int _lastControllers = -1;
 
         // ---------- запуск ----------
 
@@ -44,8 +55,15 @@ namespace XrInterior.EditorXR
             _preview.frameCamera = false;   // камерой управляет XR-риг, а не предпросмотр
             _preview.ObjectViewBuilt += OnObjectViewBuilt;
             _preview.WallViewBuilt += OnWallViewBuilt;
+            _preview.PlaneViewBuilt += OnPlaneViewBuilt;
             _preview.ViewRebuilt += OnViewRebuilt;
             _preview.ProjectReopened += OnProjectReopened;
+
+            if (createVrPanel && FindFirstObjectByType<XrMenuPanel>() == null)
+            {
+                XrMenuPanel panel = new GameObject("VR-панель меню").AddComponent<XrMenuPanel>();
+                panel.preview = _preview;
+            }
         }
 
         private void Start()
@@ -53,13 +71,16 @@ namespace XrInterior.EditorXR
             // Новые предметы появляются рядом с пользователем: за точку отсчёта берём камеру XR-рига.
             Camera cam = Camera.main != null ? Camera.main : FindFirstObjectByType<Camera>();
             if (cam != null) _preview.spawnAnchor = cam.transform;
-            AllowRaysToHitTriggers();
+            int rays = AllowRaysToHitTriggers();
+            Debug.Log("XrEditorBridge: лучам разрешено попадать в триггеры (стены): компонентов " + rays + ".");
         }
 
         // Стены не твёрдые (коллайдеры-триггеры, игрок проходит сквозь них), но луч должен их «видеть», чтобы выбрать стену.
         // Свойство называется raycastTriggerInteraction и лежит в разных классах в зависимости от версии XRI, поэтому ищем по имени.
-        private static void AllowRaysToHitTriggers()
+        // Возвращает, у скольких компонентов луча удалось разрешить попадание в триггеры.
+        private static int AllowRaysToHitTriggers()
         {
+            int changed = 0;
             foreach (MonoBehaviour behaviour in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
             {
                 if (behaviour == null) continue;
@@ -67,7 +88,69 @@ namespace XrInterior.EditorXR
                 if (type.Namespace == null || !type.Namespace.StartsWith("UnityEngine.XR.Interaction.Toolkit")) continue;
                 PropertyInfo property = type.GetProperty("raycastTriggerInteraction", BindingFlags.Public | BindingFlags.Instance);
                 if (property != null && property.PropertyType == typeof(QueryTriggerInteraction) && property.CanWrite)
+                {
                     property.SetValue(behaviour, QueryTriggerInteraction.Collide, null);
+                    changed++;
+                }
+            }
+            return changed;
+        }
+
+        // XR Interaction Toolkit сам собирает коллайдеры интерактивного объекта, но пропускает триггеры.
+        // Коллайдеры стен у нас триггеры (стена не твёрдая), поэтому добавляем их в список интерактивного объекта вручную
+        // и перерегистрируем объект (выключить и включить), чтобы менеджер взаимодействий узнал о них.
+        private static void RegisterTriggerColliders(XRBaseInteractable interactable, GameObject root)
+        {
+            bool added = false;
+            foreach (Collider c in root.GetComponentsInChildren<Collider>())
+            {
+                if (c == null || !c.isTrigger || interactable.colliders.Contains(c)) continue;
+                interactable.colliders.Add(c);
+                added = true;
+            }
+            if (added)
+            {
+                interactable.enabled = false;
+                interactable.enabled = true;
+            }
+        }
+
+        private void Update()
+        {
+            // Пара «контроллер игрока - коллайдер стены» сбрасывается, если выключить и включить контроллер,
+            // поэтому исключение из столкновений подтверждаем несколько раз в секунду.
+            if (Time.unscaledTime < _nextIgnore) return;
+            _nextIgnore = Time.unscaledTime + 0.5f;
+            ApplyWallIgnores();
+        }
+
+        // Лучи XR Toolkit по умолчанию не видят триггеры, поэтому у стены обычный (не триггерный) коллайдер.
+        // Игрока он не задерживает: пара «CharacterController игрока - коллайдер стены» исключена из столкновений.
+        private void MakeWallRayVisible(GameObject root)
+        {
+            foreach (Collider c in root.GetComponentsInChildren<Collider>())
+            {
+                c.isTrigger = false;
+                _wallColliders.Add(c);
+            }
+            ApplyWallIgnores();
+        }
+
+        private void ApplyWallIgnores()
+        {
+            _wallColliders.RemoveAll(c => c == null);
+            CharacterController[] controllers = FindObjectsByType<CharacterController>(FindObjectsSortMode.None);
+            foreach (CharacterController cc in controllers)
+            {
+                if (cc == null || !cc.enabled || !cc.gameObject.activeInHierarchy) continue;
+                foreach (Collider c in _wallColliders)
+                    if (c != null && c.enabled) Physics.IgnoreCollision(cc, c, true);
+            }
+
+            if (controllers.Length != _lastControllers)
+            {
+                _lastControllers = controllers.Length;
+                Debug.Log("XrEditorBridge: стены видны лучу, но не задерживают игрока. Контроллеров персонажа (CharacterController): " + controllers.Length + ".");
             }
         }
 
@@ -77,6 +160,7 @@ namespace XrInterior.EditorXR
             {
                 _preview.ObjectViewBuilt -= OnObjectViewBuilt;
                 _preview.WallViewBuilt -= OnWallViewBuilt;
+                _preview.PlaneViewBuilt -= OnPlaneViewBuilt;
                 _preview.ViewRebuilt -= OnViewRebuilt;
                 _preview.ProjectReopened -= OnProjectReopened;
             }
@@ -110,12 +194,17 @@ namespace XrInterior.EditorXR
         {
             string id = w.Id;
 
+            MakeWallRayVisible(root);   // до добавления интерактивного компонента: он собирает коллайдеры при создании
+
             // Основную стену комнаты можно только выбрать (и покрасить), добавленную перегородку ещё и переносить.
             if (WallPlacement.IsRoomBoundaryWall(_preview.Projects.Current, w))
             {
                 XRSimpleInteractable pick = root.AddComponent<XRSimpleInteractable>();
+                RegisterTriggerColliders(pick, root);
+                pick.hoverEntered.AddListener(args => LogRay("луч навёлся на основную стену " + id));
                 pick.selectEntered.AddListener(args =>
                 {
+                    LogRay("основная стена " + id + " выбрана лучом");
                     _preview.Selection.Select(id);
                     _preview.Status = "Выбрана основная стена.";
                 });
@@ -124,8 +213,44 @@ namespace XrInterior.EditorXR
 
             Transform visual = root.transform;
             XRGrabInteractable grab = MakeGrabbable(root);
+            RegisterTriggerColliders(grab, root);
+            grab.hoverEntered.AddListener(args => LogRay("луч навёлся на перегородку " + id));
             grab.selectEntered.AddListener(args => OnGrabbed(id, "Стена"));
             grab.selectExited.AddListener(args => OnReleased(id, visual, true));
+        }
+
+        // Пол и потолок: их можно выбрать лучом (и покрасить), двигать их нельзя.
+        private void OnPlaneViewBuilt(GameObject go, Room room, string part)
+        {
+            bool isCeiling = part == EditorSelection.PartCeiling;
+
+            // У пола коллайдер уже есть (на нём стоит риг). У потолка его не было: добавляем, чтобы луч его видел,
+            // и исключаем из столкновений с игроком, чтобы потолок никогда не задерживал риг.
+            if (isCeiling && go.GetComponent<MeshCollider>() == null)
+            {
+                MeshFilter filter = go.GetComponent<MeshFilter>();
+                if (filter == null || filter.sharedMesh == null) return;
+                MeshCollider collider = go.AddComponent<MeshCollider>();
+                collider.sharedMesh = filter.sharedMesh;
+                _wallColliders.Add(collider);
+                ApplyWallIgnores();
+            }
+
+            string roomId = room.Id;
+            string what = isCeiling ? "потолок" : "пол";
+            XRSimpleInteractable pick = go.AddComponent<XRSimpleInteractable>();
+            pick.hoverEntered.AddListener(args => LogRay("луч навёлся на " + what));
+            pick.selectEntered.AddListener(args =>
+            {
+                LogRay(what + " выбран лучом");
+                _preview.Selection.SelectRoomPart(roomId, part);
+                _preview.Status = isCeiling ? "Выбран потолок." : "Выбран пол.";
+            });
+        }
+
+        private void LogRay(string message)
+        {
+            if (logRayEvents) Debug.Log("XrEditorBridge: " + message + ".");
         }
 
         private void OnGrabbed(string id, string what)
@@ -237,6 +362,7 @@ namespace XrInterior.EditorXR
             xrOrigin.position = target;
             xrOrigin.rotation = _preview.transform.rotation;
             if (wasEnabled) cc.enabled = true;
+            ApplyWallIgnores();
 
             _rigPlaced = true;
         }

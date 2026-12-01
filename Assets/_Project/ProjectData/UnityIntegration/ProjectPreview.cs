@@ -4,7 +4,9 @@
 //
 // Меню действует на ВЫБРАННЫЙ элемент (предмет, стена, пол или потолок), выбранное отмечено жёлтым маркером.
 // Все действия выполняют EditorTools и команды (undo/redo); здесь правил размещения нет.
-// Кнопки не меняют проект прямо внутри OnGUI: нажатие запоминается и выполняется в Update (так Unity не путает
+// Меню описано один раз списком блоков (MenuModel, собирается в BuildMenu), а рисуют его экранное меню OnGUI и
+// VR-панель (XrMenuPanel из сборки EditorXR): кнопки на экране и в шлеме всегда одинаковы.
+// Кнопки не меняют проект прямо при отрисовке: нажатие запоминается и выполняется в Update (так Unity не путает
 // элементы меню между отрисовками).
 
 using System;
@@ -31,6 +33,9 @@ namespace XrInterior.ProjectData.UnityIntegration
         public float lCutDepth = 3f;
         public float corridorLength = 12f;
         public float corridorWidth = 2.5f;
+
+        [Header("Экранное меню (старое). Основное меню теперь VR-панель XrMenuPanel; включайте это только для сцены без XR")]
+        public bool showScreenMenu = false;
 
         [Header("Потолок (его можно скрыть кнопкой в меню «Комната»)")]
         public bool showCeiling = true;
@@ -127,6 +132,9 @@ namespace XrInterior.ProjectData.UnityIntegration
         /// <summary>Вызывается для каждой нарисованной стены: корень в середине стены, форма и коллайдер внутри.</summary>
         public event Action<GameObject, Wall> WallViewBuilt;
 
+        /// <summary>Вызывается для пола и потолка: корень с формой, комната и часть (EditorSelection.PartFloor или PartCeiling).</summary>
+        public event Action<GameObject, Room, string> PlaneViewBuilt;
+
         /// <summary>Вызывается после каждой перерисовки сцены.</summary>
         public event Action ViewRebuilt;
 
@@ -189,18 +197,28 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void Update()
         {
+            bool changed = false;
             if (_pending != null)
             {
                 Action action = _pending;
                 _pending = null;
                 Run(action);
+                changed = true;
             }
             if (_dirty && RebuildHolds <= 0 && _projects != null && _projects.Current != null)
             {
                 _dirty = false;
                 Rebuild();
+                changed = true;
             }
-            RefreshUi();
+            // Меню пересобирается сразу после действия и перерисовки, а в остальное время несколько раз в секунду
+            // (выбор, сделанный лучом, и другие изменения подхватываются без лишней нагрузки на каждом кадре).
+            if (changed || Time.unscaledTime >= _nextMenuRefresh)
+            {
+                _nextMenuRefresh = Time.unscaledTime + 0.1f;
+                RefreshUi();
+                RefreshMenu();
+            }
         }
 
         private void OnDestroy()
@@ -348,11 +366,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             {
                 DrawFloor(r);
                 if (showCeiling) DrawCeiling(r);
-                PlanPoint c = PlanGeometry.InteriorPoint(r.Boundary);
-                MakeMarker(r.Id + "#" + EditorSelection.PartFloor, _viewRoot.transform,
-                    new Vector3(c.X, r.Elevation + 0.35f, c.Z), 0.25f);
-                MakeMarker(r.Id + "#" + EditorSelection.PartCeiling, _viewRoot.transform,
-                    new Vector3(c.X, r.Elevation + r.Height - 0.35f, c.Z), 0.25f);
+                MakeRoomOutline(r.Id + "#" + EditorSelection.PartFloor, r, r.Elevation + 0.03f);
+                MakeRoomOutline(r.Id + "#" + EditorSelection.PartCeiling, r, r.Elevation + r.Height - 0.03f);
                 foreach (PlanPoint pt in r.Boundary)
                 {
                     minX = Mathf.Min(minX, pt.X); maxX = Mathf.Max(maxX, pt.X);
@@ -377,6 +392,43 @@ namespace XrInterior.ProjectData.UnityIntegration
             Room room;
             if (w.RoomId != null && rooms.TryGetValue(w.RoomId, out room)) return room.Elevation;
             return 0f;
+        }
+
+        // Жёлтая рамка выбора пола или потолка: тонкие полосы вдоль стен на уровне пола (или потолка), чуть отодвинутые внутрь комнаты,
+        // чтобы не прятаться в стене. Коллайдеров нет, чтобы не мешать лучу.
+        private void MakeRoomOutline(string key, Room r, float y)
+        {
+            var group = new GameObject("Выбран");
+            group.transform.SetParent(_viewRoot.transform, false);
+
+            IList<PlanPoint> boundary = r.Boundary;
+            int n = boundary.Count;
+            for (int i = 0; i < n; i++)
+            {
+                PlanPoint from = boundary[i];
+                PlanPoint to = boundary[(i + 1) % n];
+                Vector3 edge = new Vector3(to.X - from.X, 0f, to.Z - from.Z);
+                float len = edge.magnitude;
+                if (len < 0.05f) continue;
+
+                Vector3 dir = edge / len;
+                Vector3 inward = new Vector3(-dir.z, 0f, dir.x);
+                float midX = (from.X + to.X) / 2f;
+                float midZ = (from.Z + to.Z) / 2f;
+                if (!PlanGeometry.Contains(boundary, midX + inward.x * 0.3f, midZ + inward.z * 0.3f)) inward = -inward;
+
+                GameObject strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                strip.name = "Метка";
+                DestroyImmediate(strip.GetComponent<Collider>());
+                strip.transform.SetParent(group.transform, false);
+                strip.transform.localPosition = new Vector3(midX, y, midZ) + inward * 0.2f;
+                strip.transform.localRotation = Quaternion.LookRotation(dir, Vector3.up);
+                strip.transform.localScale = new Vector3(0.12f, 0.05f, len);
+                strip.GetComponent<Renderer>().material.color = new Color(1f, 0.9f, 0.1f);
+            }
+
+            group.SetActive(false);
+            _markers[key] = group;
         }
 
         // Жёлтый маркер выбора. Коллайдера нет, чтобы не мешать хвату в VR.
@@ -424,9 +476,18 @@ namespace XrInterior.ProjectData.UnityIntegration
             // Стена не твёрдая: игрок проходит сквозь неё, как и раньше. Коллайдер-триггер нужен только лучу выбора.
             body.GetComponent<Collider>().isTrigger = true;
 
-            // Жёлтая метка выбора прямо на стене (видна с обеих сторон), на середине высоты.
-            GameObject plate = MakeMarker(w.Id, root.transform, new Vector3(0f, baseY + Mathf.Min(1.4f, w.Height / 2f), 0f), 1f);
-            plate.transform.localScale = new Vector3(0.45f, 0.45f, w.Thickness + 0.08f);
+            // Жёлтая полоса выбора вдоль всей стены (видна с обеих сторон и с любого места комнаты).
+            var marks = new GameObject("Выбран");
+            marks.transform.SetParent(root.transform, false);
+            marks.transform.localPosition = new Vector3(0f, baseY + Mathf.Min(1.4f, w.Height / 2f), 0f);
+            GameObject strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            strip.name = "Метка";
+            DestroyImmediate(strip.GetComponent<Collider>());
+            strip.transform.SetParent(marks.transform, false);
+            strip.transform.localScale = new Vector3(len + w.Thickness, 0.12f, w.Thickness + 0.06f);
+            strip.GetComponent<Renderer>().material.color = new Color(1f, 0.9f, 0.1f);
+            marks.SetActive(false);
+            _markers[w.Id] = marks;
 
             if (WallViewBuilt != null) WallViewBuilt(root, w);
         }
@@ -517,7 +578,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             string floorMaterial = MaterialRules.GetMaterialId(_projects.Current, r.Id, MaterialSlots.Floor);
             Color color = floorMaterial != null ? MaterialColor(floorMaterial) : new Color(0.40f, 0.40f, 0.46f);
-            DrawPlane(r, "Пол ", r.Elevation, true, color, true);
+            DrawPlane(r, "Пол ", r.Elevation, true, color, true, EditorSelection.PartFloor);
         }
 
         // Потолок виден только снизу: сверху его нет, и камеру предпросмотра он не закрывает.
@@ -525,11 +586,11 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             string ceilingMaterial = MaterialRules.GetMaterialId(_projects.Current, r.Id, MaterialSlots.Ceiling);
             Color color = ceilingMaterial != null ? MaterialColor(ceilingMaterial) : new Color(0.93f, 0.93f, 0.95f);
-            DrawPlane(r, "Потолок ", r.Elevation + r.Height, false, color, false);
+            DrawPlane(r, "Потолок ", r.Elevation + r.Height, false, color, false, EditorSelection.PartCeiling);
         }
 
         // Плоскость по контуру помещения. facesUp = true: видна сверху (пол); false: видна снизу (потолок).
-        private void DrawPlane(Room r, string namePrefix, float y, bool facesUp, Color color, bool solid)
+        private void DrawPlane(Room r, string namePrefix, float y, bool facesUp, Color color, bool solid, string part)
         {
             var pts = new List<Vector2>();
             foreach (PlanPoint pt in r.Boundary) pts.Add(new Vector2(pt.X, pt.Z));
@@ -564,10 +625,12 @@ namespace XrInterior.ProjectData.UnityIntegration
             go.transform.SetParent(_viewRoot.transform, false);
             go.transform.localPosition = Vector3.zero;
             go.transform.localScale = Vector3.one;
-            Destroy(go.GetComponent<Collider>());
+            DestroyImmediate(go.GetComponent<Collider>());   // сразу, чтобы лишний коллайдер куба не попал в XR-надстройку
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
             if (solid) go.AddComponent<MeshCollider>().sharedMesh = mesh;   // твёрдый пол: на нём стоит XR-риг
             go.GetComponent<Renderer>().material.color = color;
+
+            if (PlaneViewBuilt != null) PlaneViewBuilt(go, r, part);
         }
 
         private GameObject Box(string objName, Vector3 center, Vector3 size, Quaternion rot, Color color)
@@ -792,162 +855,127 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private static float Luminance(Color c) { return 0.3f * c.r + 0.59f * c.g + 0.11f * c.b; }
 
-        // ---- элементы меню ----
+        // ---- сборка меню (описание блоков; рисуют его OnGUI и VR-панель) ----
 
-        private void Btn(string text, Action action, bool enabled = true)
+        private MenuModel _menu = new MenuModel();
+        private int _menuVersion;
+        private float _nextMenuRefresh;
+
+        /// <summary>Текущее меню: рисуют его экранное меню и VR-панель.</summary>
+        public MenuModel Menu { get { return _menu; } }
+
+        /// <summary>Растёт каждый раз, когда меню изменилось (текст, состояние кнопок, набор блоков).</summary>
+        public int MenuVersion { get { return _menuVersion; } }
+
+        /// <summary>Нажатие кнопки меню: действие запоминается и выполняется в Update (как и нажатие в экранном меню).</summary>
+        public void MenuInvoke(Action action)
         {
-            bool old = GUI.enabled;
-            GUI.enabled = old && enabled;
-            if (GUILayout.Button(text, _button) && action != null && _pending == null) _pending = action;
-            GUI.enabled = old;
+            if (action != null && _pending == null) _pending = action;
         }
 
-        private void ToggleBtn(string text, bool on, Action action)
+        private void RefreshMenu()
         {
-            Color old = GUI.backgroundColor;
-            if (on) GUI.backgroundColor = new Color(1f, 0.9f, 0.3f);
-            if (GUILayout.Button(text, _button) && action != null && _pending == null) _pending = action;
-            GUI.backgroundColor = old;
+            MenuModel fresh = BuildMenu(_ui);
+            if (_menu != null && _menu.SameAs(fresh)) return;
+            _menu = fresh;
+            _menuVersion++;
         }
 
-        private bool Section(string key, string title)
+        private bool AddHeader(List<MenuBlock> list, string key, string title)
         {
             bool open = !_closed.Contains(key);
-            if (GUILayout.Button((open ? "[-] " : "[+] ") + title, _header) && _pending == null)
-            {
-                string k = key;
-                _pending = () => { if (!_closed.Remove(k)) _closed.Add(k); };
-            }
+            string k = key;
+            list.Add(MenuBlock.Header(title, open, () => { if (!_closed.Remove(k)) _closed.Add(k); }));
             return open;
         }
 
-        private void ColorRow(Color color, string text, Action onClick)
+        private static MenuBlock StepperBlock(string title, float value, Action<float> set, float min, float max, float step)
         {
-            GUILayout.BeginHorizontal();
-            Rect swatch = GUILayoutUtility.GetRect(18f, 18f, GUILayout.Width(18f), GUILayout.Height(18f));
-            Color old = GUI.color;
-            GUI.color = color;
-            GUI.DrawTexture(swatch, Texture2D.whiteTexture);
-            GUI.color = old;
-            if (onClick != null)
-            {
-                if (GUILayout.Button(text, _rowButton) && _pending == null) _pending = onClick;
-            }
-            else GUILayout.Label(text, _label);
-            GUILayout.EndHorizontal();
-        }
-
-        private void Stepper(string title, float value, Action<float> set, float min, float max, float step)
-        {
-            GUILayout.BeginHorizontal();
-            GUILayout.Label(title, _label, GUILayout.Width(190f));
             float lower = Mathf.Max(min, value - step);
             float upper = Mathf.Min(max, value + step);
-            if (GUILayout.Button("-", _button, GUILayout.Width(36f)) && _pending == null) _pending = () => set(lower);
-            GUILayout.Label(value.ToString("0.0") + " м", _label, GUILayout.Width(60f));
-            if (GUILayout.Button("+", _button, GUILayout.Width(36f)) && _pending == null) _pending = () => set(upper);
-            GUILayout.EndHorizontal();
+            return MenuBlock.Stepper(title, value.ToString("0.0") + " м", () => set(lower), () => set(upper));
         }
 
-        // ---- отрисовка ----
-
-        private void OnGUI()
+        private MenuModel BuildMenu(UiState ui)
         {
-            EnsureStyles();
-            float scale = Mathf.Clamp(Screen.height / 720f, 0.8f, 1.6f);
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-            GUILayout.BeginArea(new Rect(8f, 8f, 440f, Screen.height / scale - 16f), GUI.skin.box);
+            var menu = new MenuModel();
+            List<MenuBlock> top = menu.Top;
+            List<MenuBlock> body = menu.Body;
 
-            UiState ui = _ui;
             if (!ui.HasProject)
             {
-                GUILayout.Label(_status, _statusLabel);
-                Btn("Создать комнату", () => { source = PreviewSource.NewTemplateRoom; BuildProject(); });
-                GUILayout.EndArea();
-                return;
+                top.Add(MenuBlock.Status(_status));
+                top.Add(MenuBlock.Button("Создать комнату", () => { source = PreviewSource.NewTemplateRoom; BuildProject(); }));
+                return menu;
             }
 
-            GUILayout.Label("Проект: " + ui.Title, _label);
-            GUILayout.Label("Стен: " + ui.Walls + "   Предметов: " + ui.Objects + "   Команд в истории: " + ui.UndoCount, _label);
-            GUILayout.Label("» " + _status, _statusLabel);
+            top.Add(MenuBlock.Label("Проект: " + ui.Title));
+            top.Add(MenuBlock.Label("Стен: " + ui.Walls + "   Предметов: " + ui.Objects + "   Команд в истории: " + ui.UndoCount));
+            top.Add(MenuBlock.Status("» " + _status));
 
             // Цветовая полоса: пол и потолок (нажатие выбирает их) и выбранный элемент.
             if (ui.HasRoom)
             {
-                ColorRow(ui.FloorColor, "Пол: " + ui.FloorText, SelectFloor);
-                ColorRow(ui.CeilingColor, "Потолок: " + ui.CeilingText, SelectCeiling);
+                top.Add(MenuBlock.ColorLine(ui.FloorColor, "Пол: " + ui.FloorText, SelectFloor));
+                top.Add(MenuBlock.ColorLine(ui.CeilingColor, "Потолок: " + ui.CeilingText, SelectCeiling));
             }
-            ColorRow(ui.SelectionColor, "Выбрано: " + ui.SelectionLabel
-                + (ui.Kind != SelectionKind.None ? " - " + ui.SelectionMaterialText : ""), null);
-            GUILayout.Space(4f);
+            top.Add(MenuBlock.ColorLine(ui.SelectionColor, "Выбрано: " + ui.SelectionLabel
+                + (ui.Kind != SelectionKind.None ? " - " + ui.SelectionMaterialText : ""), null));
 
-            _scroll = GUILayout.BeginScrollView(_scroll);
-
-            if (Section("select", "Выбор"))
+            if (AddHeader(body, "select", "Выбор"))
             {
-                GUILayout.BeginHorizontal();
-                Btn("← Предмет", () => SelectCycle(SelectionKind.Object, -1));
-                Btn("Предмет →", () => SelectCycle(SelectionKind.Object, 1));
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                Btn("← Стена", () => SelectCycle(SelectionKind.Wall, -1));
-                Btn("Стена →", () => SelectCycle(SelectionKind.Wall, 1));
-                GUILayout.EndHorizontal();
-                GUILayout.BeginHorizontal();
-                Btn("Пол", SelectFloor, ui.HasRoom);
-                Btn("Потолок", SelectCeiling, ui.HasRoom);
-                Btn("Снять выбор", _selection.Clear, ui.Kind != SelectionKind.None);
-                GUILayout.EndHorizontal();
+                body.Add(MenuBlock.Row(
+                    MenuBlock.Button("← Предмет", () => SelectCycle(SelectionKind.Object, -1)),
+                    MenuBlock.Button("Предмет →", () => SelectCycle(SelectionKind.Object, 1))));
+                body.Add(MenuBlock.Row(
+                    MenuBlock.Button("← Стена", () => SelectCycle(SelectionKind.Wall, -1)),
+                    MenuBlock.Button("Стена →", () => SelectCycle(SelectionKind.Wall, 1))));
+                body.Add(MenuBlock.Row(
+                    MenuBlock.Button("Пол", SelectFloor, ui.HasRoom),
+                    MenuBlock.Button("Потолок", SelectCeiling, ui.HasRoom),
+                    MenuBlock.Button("Снять выбор", _selection.Clear, ui.Kind != SelectionKind.None)));
             }
 
-            if (Section("selected", "Выбранный элемент: " + ui.SelectionLabel))
+            if (AddHeader(body, "selected", "Выбранный элемент: " + ui.SelectionLabel))
+                AddSelectedSection(body, ui);
+
+            if (AddHeader(body, "add", "Добавить"))
+                AddAddSection(body, ui);
+
+            if (AddHeader(body, "room", "Комната и потолок"))
+                AddRoomSection(body);
+
+            if (AddHeader(body, "reality", "Реальная геометрия (имитация скана)"))
             {
-                DrawSelectedSection(ui);
+                body.Add(MenuBlock.Button(_fakeReality ? "Убрать «реальный стол»" : "Показать «реальный стол»", ToggleReality));
+                body.Add(MenuBlock.Label("Предмет, который пересекается с «реальным столом», становится красным (как и при пересечении со стеной или другим предметом)."));
             }
 
-            if (Section("add", "Добавить"))
+            if (AddHeader(body, "history", "История и сохранение"))
             {
-                DrawAddSection(ui);
+                body.Add(MenuBlock.Button("Отменить" + (ui.CanUndo ? ": " + ui.UndoName : ""), UndoAction, ui.CanUndo));
+                body.Add(MenuBlock.Button("Повторить" + (ui.CanRedo ? ": " + ui.RedoName : ""), RedoAction, ui.CanRedo));
+                body.Add(MenuBlock.Button("Сохранить и открыть заново", ReopenFromDisk));
             }
 
-            if (Section("room", "Комната и потолок"))
-            {
-                DrawRoomSection();
-            }
-
-            if (Section("reality", "Реальная геометрия (имитация скана)"))
-            {
-                Btn(_fakeReality ? "Убрать «реальный стол»" : "Показать «реальный стол»", ToggleReality);
-                GUILayout.Label("Предмет, который пересекается с «реальным столом», становится красным (как и при пересечении со стеной или другим предметом).", _label);
-            }
-
-            if (Section("history", "История и сохранение"))
-            {
-                Btn("Отменить" + (ui.CanUndo ? ": " + ui.UndoName : ""), UndoAction, ui.CanUndo);
-                Btn("Повторить" + (ui.CanRedo ? ": " + ui.RedoName : ""), RedoAction, ui.CanRedo);
-                Btn("Сохранить и открыть заново", ReopenFromDisk);
-            }
-
-            GUILayout.EndScrollView();
-            GUILayout.EndArea();
+            return menu;
         }
 
-        private void DrawSelectedSection(UiState ui)
+        private void AddSelectedSection(List<MenuBlock> m, UiState ui)
         {
             if (ui.Kind == SelectionKind.None)
             {
-                GUILayout.Label("Выберите предмет, стену, пол или потолок: кнопками в блоке «Выбор» или (в VR) хватом предмета.", _label);
+                m.Add(MenuBlock.Label("Выберите предмет, стену, пол или потолок: кнопками в блоке «Выбор» или (в VR) лучом контроллера."));
                 return;
             }
 
             bool mainWall = ui.Kind == SelectionKind.Wall && ui.WallIsMain;
             if (mainWall)
             {
-                GUILayout.Label("Основную стену комнаты двигать, крутить и удалять нельзя. Можно покрасить и добавить окно или дверь.", _label);
-                GUILayout.BeginHorizontal();
-                Btn("Добавить окно", () => AddOpeningToSelected(OpeningType.Window));
-                Btn("Добавить дверь", () => AddOpeningToSelected(OpeningType.Door));
-                GUILayout.EndHorizontal();
+                m.Add(MenuBlock.Label("Основную стену комнаты двигать, крутить и удалять нельзя. Можно покрасить и добавить окно или дверь."));
+                m.Add(MenuBlock.Row(
+                    MenuBlock.Button("Добавить окно", () => AddOpeningToSelected(OpeningType.Window)),
+                    MenuBlock.Button("Добавить дверь", () => AddOpeningToSelected(OpeningType.Door))));
             }
 
             bool movable = (ui.Kind == SelectionKind.Object || ui.Kind == SelectionKind.Wall) && !mainWall;
@@ -955,159 +983,265 @@ namespace XrInterior.ProjectData.UnityIntegration
             {
                 if (ui.IsWallItem)
                 {
-                    GUILayout.Label("Предмет на стене: вдоль стены и по высоте, шаг 0,25 м.", _label);
-                    GUILayout.BeginHorizontal();
-                    Btn("← вдоль стены", () => SlideSelected(-EditorTools.MoveStep));
-                    Btn("вдоль стены →", () => SlideSelected(EditorTools.MoveStep));
-                    GUILayout.EndHorizontal();
-                    GUILayout.BeginHorizontal();
-                    Btn("↑ выше", () => RaiseSelected(EditorTools.MoveStep));
-                    Btn("↓ ниже", () => RaiseSelected(-EditorTools.MoveStep));
-                    GUILayout.EndHorizontal();
+                    m.Add(MenuBlock.Label("Предмет на стене: вдоль стены и по высоте, шаг 0,25 м."));
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("← вдоль стены", () => SlideSelected(-EditorTools.MoveStep)),
+                        MenuBlock.Button("вдоль стены →", () => SlideSelected(EditorTools.MoveStep))));
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("↑ выше", () => RaiseSelected(EditorTools.MoveStep)),
+                        MenuBlock.Button("↓ ниже", () => RaiseSelected(-EditorTools.MoveStep))));
                 }
                 else
                 {
-                    GUILayout.Label("Сдвиг на 0,25 м:", _label);
-                    GUILayout.BeginHorizontal();
-                    Btn("← влево", () => MoveSelected(-EditorTools.MoveStep, 0f));
-                    Btn("вправо →", () => MoveSelected(EditorTools.MoveStep, 0f));
-                    GUILayout.EndHorizontal();
-                    GUILayout.BeginHorizontal();
-                    Btn("↑ вперёд", () => MoveSelected(0f, EditorTools.MoveStep));
-                    Btn("↓ назад", () => MoveSelected(0f, -EditorTools.MoveStep));
-                    GUILayout.EndHorizontal();
+                    m.Add(MenuBlock.Label("Сдвиг на 0,25 м:"));
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("← влево", () => MoveSelected(-EditorTools.MoveStep, 0f)),
+                        MenuBlock.Button("вправо →", () => MoveSelected(EditorTools.MoveStep, 0f))));
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("↑ вперёд", () => MoveSelected(0f, EditorTools.MoveStep)),
+                        MenuBlock.Button("↓ назад", () => MoveSelected(0f, -EditorTools.MoveStep))));
                 }
 
                 if (ui.Kind == SelectionKind.Wall)
                 {
-                    GUILayout.Label("Размер стены (длина меняется с конца стены):", _label);
-                    GUILayout.BeginHorizontal();
-                    Btn("Длиннее +0,25 м", () => ResizeSelected(EditorTools.LengthStep, 0f));
-                    Btn("Короче -0,25 м", () => ResizeSelected(-EditorTools.LengthStep, 0f));
-                    GUILayout.EndHorizontal();
-                    GUILayout.BeginHorizontal();
-                    Btn("Толще +0,05 м", () => ResizeSelected(0f, EditorTools.ThicknessStep));
-                    Btn("Тоньше -0,05 м", () => ResizeSelected(0f, -EditorTools.ThicknessStep));
-                    GUILayout.EndHorizontal();
-                    GUILayout.BeginHorizontal();
-                    Btn("Повернуть -90°", () => RotateSelected(-EditorTools.WallRotationStep));
-                    Btn("Повернуть +90°", () => RotateSelected(EditorTools.WallRotationStep));
-                    GUILayout.EndHorizontal();
-                    GUILayout.BeginHorizontal();
-                    Btn("Добавить окно", () => AddOpeningToSelected(OpeningType.Window));
-                    Btn("Добавить дверь", () => AddOpeningToSelected(OpeningType.Door));
-                    GUILayout.EndHorizontal();
+                    m.Add(MenuBlock.Label("Размер стены (длина меняется с конца стены):"));
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("Длиннее +0,25 м", () => ResizeSelected(EditorTools.LengthStep, 0f)),
+                        MenuBlock.Button("Короче -0,25 м", () => ResizeSelected(-EditorTools.LengthStep, 0f))));
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("Толще +0,05 м", () => ResizeSelected(0f, EditorTools.ThicknessStep)),
+                        MenuBlock.Button("Тоньше -0,05 м", () => ResizeSelected(0f, -EditorTools.ThicknessStep))));
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("Повернуть -90°", () => RotateSelected(-EditorTools.WallRotationStep)),
+                        MenuBlock.Button("Повернуть +90°", () => RotateSelected(EditorTools.WallRotationStep))));
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("Добавить окно", () => AddOpeningToSelected(OpeningType.Window)),
+                        MenuBlock.Button("Добавить дверь", () => AddOpeningToSelected(OpeningType.Door))));
                 }
                 else if (!ui.IsWallItem)
                 {
-                    GUILayout.BeginHorizontal();
-                    Btn("Повернуть -15°", () => RotateSelected(-15f));
-                    Btn("Повернуть +15°", () => RotateSelected(15f));
-                    GUILayout.EndHorizontal();
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("Повернуть -15°", () => RotateSelected(-15f)),
+                        MenuBlock.Button("Повернуть +15°", () => RotateSelected(15f))));
                 }
 
-                GUILayout.BeginHorizontal();
-                if (ui.Kind == SelectionKind.Object) Btn("Дублировать", DuplicateSelected);
-                Btn("Удалить", DeleteSelected);
-                GUILayout.EndHorizontal();
+                if (ui.Kind == SelectionKind.Object)
+                {
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("Дублировать", DuplicateSelected),
+                        MenuBlock.Button("Удалить", DeleteSelected)));
+                }
+                else
+                {
+                    m.Add(MenuBlock.Row(MenuBlock.Button("Удалить", DeleteSelected)));
+                }
             }
 
             // Материал выбранного: цветные кнопки только из допустимых для этого элемента.
-            GUILayout.Space(4f);
+            m.Add(MenuBlock.Space());
             if (ui.Swatches.Count == 0)
             {
-                GUILayout.Label("Для этого элемента материал менять нельзя (в каталоге нет допустимых).", _label);
+                m.Add(MenuBlock.Label("Для этого элемента материал менять нельзя (в каталоге нет допустимых)."));
                 return;
             }
 
-            GUILayout.Label("Сменить " + ui.MaterialTitle + " (отмечен точкой):", _label);
+            m.Add(MenuBlock.Label("Сменить " + ui.MaterialTitle + " (отмечен точкой):"));
             if (ui.Kind == SelectionKind.Wall && ui.WallInRoom)
-            {
-                bool value = GUILayout.Toggle(_wallsAll, "На все стены комнаты сразу", _toggle);
-                if (value != _wallsAll && _pending == null) { bool nv = value; _pending = () => _wallsAll = nv; }
-            }
+                m.Add(MenuBlock.Check("На все стены комнаты сразу", _wallsAll, () => _wallsAll = !_wallsAll));
 
-            GUILayout.BeginHorizontal();
-            for (int i = 0; i < ui.Swatches.Count; i++)
+            for (int start = 0; start < ui.Swatches.Count; start += 3)
             {
-                if (i > 0 && i % 3 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
-                SwatchUi s = ui.Swatches[i];
-                Color old = GUI.backgroundColor;
-                GUI.backgroundColor = s.Color;
-                GUIStyle style = Luminance(s.Color) > 0.55f ? _swatchLight : _swatchDark;
-                if (GUILayout.Button((s.Current ? "• " : "") + s.Name, style) && _pending == null)
+                var cells = new List<MenuBlock>();
+                for (int i = start; i < ui.Swatches.Count && i < start + 3; i++)
                 {
+                    SwatchUi s = ui.Swatches[i];
                     string materialId = s.Id;
-                    _pending = () => ApplyMaterial(materialId);
+                    cells.Add(MenuBlock.Swatch(s.Color, (s.Current ? "• " : "") + s.Name, s.Current, () => ApplyMaterial(materialId)));
                 }
-                GUI.backgroundColor = old;
+                m.Add(MenuBlock.Row(cells.ToArray()));
             }
-            GUILayout.EndHorizontal();
-            Btn("Сбросить к умолчанию", ResetMaterial, ui.CanResetMaterial);
+            m.Add(MenuBlock.Button("Сбросить к умолчанию", ResetMaterial, ui.CanResetMaterial));
         }
 
-        private void DrawAddSection(UiState ui)
+        private void AddAddSection(List<MenuBlock> m, UiState ui)
         {
             if (_catalog == null || _categories.Count == 0)
             {
-                GUILayout.Label("Каталог не загружен.", _label);
+                m.Add(MenuBlock.Label("Каталог не загружен."));
             }
             else
             {
-                GUILayout.BeginHorizontal();
-                for (int i = 0; i < _categories.Count; i++)
+                for (int start = 0; start < _categories.Count; start += 3)
                 {
-                    if (i > 0 && i % 3 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
-                    int index = i;
-                    ToggleBtn(_categories[i].Name, i == _categoryIndex, () => _categoryIndex = index);
+                    var cells = new List<MenuBlock>();
+                    for (int i = start; i < _categories.Count && i < start + 3; i++)
+                    {
+                        int index = i;
+                        cells.Add(MenuBlock.Button(_categories[i].Name, () => _categoryIndex = index, true, i == _categoryIndex));
+                    }
+                    m.Add(MenuBlock.Row(cells.ToArray()));
                 }
-                GUILayout.EndHorizontal();
 
                 CategoryUi category = _categories[Mathf.Clamp(_categoryIndex, 0, _categories.Count - 1)];
-                GUILayout.BeginHorizontal();
-                for (int i = 0; i < category.Items.Count; i++)
+                for (int start = 0; start < category.Items.Count; start += 2)
                 {
-                    if (i > 0 && i % 2 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
-                    string id = category.Items[i].Id;
-                    Btn(category.Items[i].Name, () => AddItem(id));
+                    var cells = new List<MenuBlock>();
+                    for (int i = start; i < category.Items.Count && i < start + 2; i++)
+                    {
+                        string id = category.Items[i].Id;
+                        cells.Add(MenuBlock.Button(category.Items[i].Name, () => AddItem(id)));
+                    }
+                    m.Add(MenuBlock.Row(cells.ToArray()));
                 }
-                GUILayout.EndHorizontal();
-                GUILayout.Label("Предмет появляется рядом с вами (или в центре комнаты). Если свободного места нет, он всё равно появится, красным.", _label);
+                m.Add(MenuBlock.Label("Предмет появляется рядом с вами (или в центре комнаты). Если свободного места нет, он всё равно появится, красным."));
             }
 
-            GUILayout.Space(4f);
-            Btn("Добавить перегородку", AddPartitionAction, ui.HasRoom);
+            m.Add(MenuBlock.Space());
+            m.Add(MenuBlock.Button("Добавить перегородку", AddPartitionAction, ui.HasRoom));
         }
 
-        private void DrawRoomSection()
+        private void AddRoomSection(List<MenuBlock> m)
         {
-            GUILayout.BeginHorizontal();
-            ToggleBtn("Прямоугольная", template == RoomTemplate.Rectangular, () => template = RoomTemplate.Rectangular);
-            ToggleBtn("Г-образная", template == RoomTemplate.LShaped, () => template = RoomTemplate.LShaped);
-            ToggleBtn("Коридор", template == RoomTemplate.Corridor, () => template = RoomTemplate.Corridor);
-            GUILayout.EndHorizontal();
+            m.Add(MenuBlock.Row(
+                MenuBlock.Button("Прямоугольная", () => template = RoomTemplate.Rectangular, true, template == RoomTemplate.Rectangular),
+                MenuBlock.Button("Г-образная", () => template = RoomTemplate.LShaped, true, template == RoomTemplate.LShaped),
+                MenuBlock.Button("Коридор", () => template = RoomTemplate.Corridor, true, template == RoomTemplate.Corridor)));
 
             switch (template)
             {
                 case RoomTemplate.LShaped:
-                    Stepper("Ширина", lWidth, v => lWidth = v, 4f, 30f, 0.5f);
-                    Stepper("Глубина", lDepth, v => lDepth = v, 4f, 30f, 0.5f);
-                    Stepper("Вырез: ширина", lCutWidth, v => lCutWidth = v, 1f, 20f, 0.5f);
-                    Stepper("Вырез: глубина", lCutDepth, v => lCutDepth = v, 1f, 20f, 0.5f);
+                    m.Add(StepperBlock("Ширина", lWidth, v => lWidth = v, 4f, 30f, 0.5f));
+                    m.Add(StepperBlock("Глубина", lDepth, v => lDepth = v, 4f, 30f, 0.5f));
+                    m.Add(StepperBlock("Вырез: ширина", lCutWidth, v => lCutWidth = v, 1f, 20f, 0.5f));
+                    m.Add(StepperBlock("Вырез: глубина", lCutDepth, v => lCutDepth = v, 1f, 20f, 0.5f));
                     break;
                 case RoomTemplate.Corridor:
-                    Stepper("Длина", corridorLength, v => corridorLength = v, 3f, 40f, 0.5f);
-                    Stepper("Ширина", corridorWidth, v => corridorWidth = v, 1.2f, 8f, 0.5f);
+                    m.Add(StepperBlock("Длина", corridorLength, v => corridorLength = v, 3f, 40f, 0.5f));
+                    m.Add(StepperBlock("Ширина", corridorWidth, v => corridorWidth = v, 1.2f, 8f, 0.5f));
                     break;
                 default:
-                    Stepper("Ширина", rectWidth, v => rectWidth = v, 2f, 30f, 0.5f);
-                    Stepper("Глубина", rectDepth, v => rectDepth = v, 2f, 30f, 0.5f);
+                    m.Add(StepperBlock("Ширина", rectWidth, v => rectWidth = v, 2f, 30f, 0.5f));
+                    m.Add(StepperBlock("Глубина", rectDepth, v => rectDepth = v, 2f, 30f, 0.5f));
                     break;
             }
 
-            Btn("Создать комнату заново (предметы пропадут)", () => { source = PreviewSource.NewTemplateRoom; BuildProject(); });
+            m.Add(MenuBlock.Button("Создать комнату заново (предметы пропадут)", () => { source = PreviewSource.NewTemplateRoom; BuildProject(); }));
+            m.Add(MenuBlock.Space());
+            m.Add(MenuBlock.Button(showCeiling ? "Скрыть потолок" : "Показать потолок", ToggleCeiling));
+        }
+
+        // ---- отрисовка в OnGUI (экранное меню) ----
+
+        private void OnGUI()
+        {
+            if (!showScreenMenu) return;
+            EnsureStyles();
+            float scale = Mathf.Clamp(Screen.height / 720f, 0.8f, 1.6f);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            GUILayout.BeginArea(new Rect(8f, 8f, 440f, Screen.height / scale - 16f), GUI.skin.box);
+
+            MenuModel menu = _menu;   // снимок: меняется только в Update, поэтому не «ломается» между Layout и Repaint
+            DrawBlocks(menu.Top);
             GUILayout.Space(4f);
-            Btn(showCeiling ? "Скрыть потолок" : "Показать потолок", ToggleCeiling);
+
+            _scroll = GUILayout.BeginScrollView(_scroll);
+            DrawBlocks(menu.Body);
+            GUILayout.EndScrollView();
+
+            GUILayout.EndArea();
+        }
+
+        private void DrawBlocks(List<MenuBlock> blocks)
+        {
+            for (int i = 0; i < blocks.Count; i++) DrawBlock(blocks[i]);
+        }
+
+        private void Queue(Action action)
+        {
+            if (action != null && _pending == null) _pending = action;
+        }
+
+        private void DrawBlock(MenuBlock b)
+        {
+            switch (b.Kind)
+            {
+                case MenuKind.Label:
+                    GUILayout.Label(b.Text, _label);
+                    break;
+
+                case MenuKind.Status:
+                    GUILayout.Label(b.Text, _statusLabel);
+                    break;
+
+                case MenuKind.Header:
+                    if (GUILayout.Button((b.On ? "[-] " : "[+] ") + b.Text, _header)) Queue(b.Action);
+                    break;
+
+                case MenuKind.Button:
+                {
+                    bool oldEnabled = GUI.enabled;
+                    Color oldBack = GUI.backgroundColor;
+                    GUI.enabled = oldEnabled && b.Enabled;
+                    if (b.On) GUI.backgroundColor = new Color(1f, 0.9f, 0.3f);
+                    if (GUILayout.Button(b.Text, _button)) Queue(b.Action);
+                    GUI.backgroundColor = oldBack;
+                    GUI.enabled = oldEnabled;
+                    break;
+                }
+
+                case MenuKind.Row:
+                    GUILayout.BeginHorizontal();
+                    if (b.Cells != null) DrawBlocks(b.Cells);
+                    GUILayout.EndHorizontal();
+                    break;
+
+                case MenuKind.ColorLine:
+                {
+                    GUILayout.BeginHorizontal();
+                    Rect swatch = GUILayoutUtility.GetRect(18f, 18f, GUILayout.Width(18f), GUILayout.Height(18f));
+                    Color oldColor = GUI.color;
+                    GUI.color = b.Tint;
+                    GUI.DrawTexture(swatch, Texture2D.whiteTexture);
+                    GUI.color = oldColor;
+                    if (b.Action != null)
+                    {
+                        if (GUILayout.Button(b.Text, _rowButton)) Queue(b.Action);
+                    }
+                    else GUILayout.Label(b.Text, _label);
+                    GUILayout.EndHorizontal();
+                    break;
+                }
+
+                case MenuKind.Swatch:
+                {
+                    Color oldBack = GUI.backgroundColor;
+                    GUI.backgroundColor = b.Tint;
+                    GUIStyle style = Luminance(b.Tint) > 0.55f ? _swatchLight : _swatchDark;
+                    if (GUILayout.Button(b.Text, style)) Queue(b.Action);
+                    GUI.backgroundColor = oldBack;
+                    break;
+                }
+
+                case MenuKind.Check:
+                {
+                    bool value = GUILayout.Toggle(b.On, b.Text, _toggle);
+                    if (value != b.On) Queue(b.Action);
+                    break;
+                }
+
+                case MenuKind.Stepper:
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Label(b.Text, _label, GUILayout.Width(190f));
+                    if (GUILayout.Button("-", _button, GUILayout.Width(36f))) Queue(b.Action);
+                    GUILayout.Label(b.Value, _label, GUILayout.Width(60f));
+                    if (GUILayout.Button("+", _button, GUILayout.Width(36f))) Queue(b.Action2);
+                    GUILayout.EndHorizontal();
+                    break;
+
+                case MenuKind.Space:
+                    GUILayout.Space(4f);
+                    break;
+            }
         }
 
         // =====================================================================

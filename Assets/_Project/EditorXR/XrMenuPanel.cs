@@ -1,0 +1,604 @@
+// VR-панель меню: то же меню, что и экранное (OnGUI), но в виде панели в 3D-пространстве, до которой достаёт луч контроллера.
+// Панель целиком создаётся из кода: Canvas в режиме World Space, TrackedDeviceGraphicRaycaster (его ждёт XR Interaction Toolkit)
+// и, если в сцене его нет, EventSystem с XR UI Input Module.
+// Содержимое берётся из ProjectPreview.Menu (список блоков), нажатия уходят в ProjectPreview.MenuInvoke, поэтому
+// кнопки в VR и на экране всегда одинаковы, а правил здесь нет.
+// Панель висит перед пользователем чуть ниже уровня глаз и плавно переезжает, когда он поворачивается (как системное меню Quest).
+// Это тестовый интерфейс: готовое оформление сделает роль C.
+
+using System;
+using System.Reflection;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using UnityEngine.XR.Interaction.Toolkit.UI;
+using XrInterior.ProjectData.UnityIntegration;
+
+namespace XrInterior.EditorXR
+{
+    [DisallowMultipleComponent]
+    public class XrMenuPanel : MonoBehaviour
+    {
+        [Header("Предпросмотр проекта (если пусто, ищется в сцене)")]
+        public ProjectPreview preview;
+
+        [Header("Камера пользователя (если пусто, берётся главная камера)")]
+        public Camera head;
+
+        [Header("Положение панели")]
+        [Tooltip("Расстояние от пользователя до панели, м")]
+        public float distance = 1.4f;
+        [Tooltip("На сколько верхний край панели выше уровня глаз, м")]
+        public float topAboveEyes = 0.3f;
+        [Tooltip("Если панель ушла из поля зрения дальше этого угла, она переезжает за пользователем, градусы")]
+        public float followAngle = 40f;
+        [Tooltip("Скорость, с которой панель догоняет пользователя")]
+        public float followSpeed = 4f;
+
+        [Header("Диагностика")]
+        [Tooltip("Писать в Console каждое нажатие кнопки панели (пока проверяем VR-интерфейс без гарнитуры)")]
+        public bool logClicks = true;
+
+        [Header("Размер панели")]
+        public Vector2 panelSize = new Vector2(640f, 860f);
+        [Tooltip("Размер одного пикселя панели в метрах")]
+        public float pixelsToMeters = 0.0013f;
+
+        private Canvas _canvas;
+        private RectTransform _root;
+        private RectTransform _topBox;
+        private RectTransform _content;
+        private ScrollRect _scroll;
+        private GameObject _scrollRoot;
+        private Text _collapseLabel;
+        private Font _font;
+        private bool _built;
+        private bool _collapsed;
+        private int _builtVersion = -1;
+        private bool _placed;
+        private bool _following;
+        private Vector3 _flat = Vector3.forward;
+        private int _pressed;
+        private float _lastDown;
+        private bool _deferLogged;
+
+        private static readonly Color PanelColor = new Color(0.07f, 0.08f, 0.10f, 0.94f);
+        private static readonly Color ButtonColor = new Color(0.20f, 0.24f, 0.30f, 1f);
+        private static readonly Color ButtonOnColor = new Color(0.95f, 0.80f, 0.25f, 1f);
+        private static readonly Color HeaderColor = new Color(0.14f, 0.30f, 0.45f, 1f);
+        private static readonly Color DisabledColor = new Color(0.15f, 0.16f, 0.18f, 1f);
+        private static readonly Color DimText = new Color(0.55f, 0.55f, 0.58f, 1f);
+
+        // ---------- запуск ----------
+
+        private void Awake()
+        {
+            EnsureEventSystem();
+        }
+
+        private void Start()
+        {
+            if (preview == null) preview = FindFirstObjectByType<ProjectPreview>();
+            if (preview == null)
+            {
+                Debug.LogError("XrMenuPanel: в сцене нет ProjectPreview.");
+                enabled = false;
+                return;
+            }
+
+            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (_font == null) _font = Font.CreateDynamicFontFromOSFont("Arial", 26);
+
+            BuildShell();
+            _built = true;
+        }
+
+        // Лучи контроллеров нажимают кнопки только через XR UI Input Module на EventSystem.
+        private static void EnsureEventSystem()
+        {
+            EventSystem system = FindFirstObjectByType<EventSystem>();
+            if (system == null)
+            {
+                system = new GameObject("EventSystem").AddComponent<EventSystem>();
+                Debug.Log("XrMenuPanel: в сцене не было EventSystem, создан новый.");
+            }
+
+            if (system.GetComponent<XRUIInputModule>() != null) return;
+
+            // Другие модули ввода (обычный или Input System UI) мешают XR-модулю, поэтому выключаем их.
+            foreach (BaseInputModule other in system.GetComponents<BaseInputModule>())
+                other.enabled = false;
+
+            XRUIInputModule module = system.gameObject.AddComponent<XRUIInputModule>();
+            // Модуль, созданный из кода, не получает настроек ввода мыши, тачскрина и геймпада, они нам и не нужны.
+            TrySet(module, "enableMouseInput", false);
+            TrySet(module, "enableTouchInput", false);
+            TrySet(module, "enableGamepadInput", false);
+            TrySet(module, "enableJoystickInput", false);
+            Debug.Log("XrMenuPanel: на EventSystem добавлен XR UI Input Module.");
+        }
+
+        private static void TrySet(object target, string propertyName, object value)
+        {
+            PropertyInfo property = target.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
+            if (property != null && property.CanWrite) property.SetValue(target, value, null);
+        }
+
+        // ---------- каркас панели ----------
+
+        private void BuildShell()
+        {
+            gameObject.name = "VR-панель меню";
+
+            _canvas = gameObject.AddComponent<Canvas>();
+            _canvas.renderMode = RenderMode.WorldSpace;
+            _canvas.worldCamera = GetHead();
+
+            CanvasScaler scaler = gameObject.AddComponent<CanvasScaler>();
+            scaler.dynamicPixelsPerUnit = 3f;   // чётче текст при взгляде вблизи
+
+            gameObject.AddComponent<TrackedDeviceGraphicRaycaster>();
+
+            _root = gameObject.GetComponent<RectTransform>();
+            _root.sizeDelta = panelSize;
+            _root.pivot = new Vector2(0.5f, 1f);   // положение панели - середина её верхнего края
+            _root.localScale = Vector3.one * pixelsToMeters;
+
+            Image background = gameObject.AddComponent<Image>();
+            background.color = PanelColor;
+
+            VerticalLayoutGroup layout = gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(14, 14, 14, 14);
+            layout.spacing = 8f;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+
+            BuildHeaderBar();
+
+            _topBox = NewRect("Состояние", _root);
+            AddVertical(_topBox, 6f);
+
+            BuildScrollArea();
+        }
+
+        private void BuildHeaderBar()
+        {
+            RectTransform bar = NewRect("Шапка", _root);
+            LayoutElement barSize = bar.gameObject.AddComponent<LayoutElement>();
+            barSize.minHeight = 64f;
+            barSize.preferredHeight = 64f;
+
+            HorizontalLayoutGroup row = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
+            row.spacing = 8f;
+            row.childAlignment = TextAnchor.MiddleLeft;
+            row.childControlWidth = true;
+            row.childControlHeight = true;
+            row.childForceExpandWidth = false;
+            row.childForceExpandHeight = true;
+
+            Text title = MakeText(bar, "Меню", 32, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            LayoutElement titleSize = title.gameObject.AddComponent<LayoutElement>();
+            titleSize.flexibleWidth = 1f;
+            titleSize.minWidth = 80f;
+
+            MakeButton(bar, "Вверх", ButtonColor, Color.white, () => ScrollBy(-320f), true, 64f, 110f, TextAnchor.MiddleCenter);
+            MakeButton(bar, "Вниз", ButtonColor, Color.white, () => ScrollBy(320f), true, 64f, 110f, TextAnchor.MiddleCenter);
+            Button collapse = MakeButton(bar, "Свернуть", ButtonColor, Color.white, ToggleCollapsed, true, 64f, 170f, TextAnchor.MiddleCenter);
+            _collapseLabel = collapse.GetComponentInChildren<Text>();
+        }
+
+        private void BuildScrollArea()
+        {
+            RectTransform scrollRect = NewRect("Прокрутка", _root);
+            _scrollRoot = scrollRect.gameObject;
+
+            LayoutElement size = _scrollRoot.AddComponent<LayoutElement>();
+            size.flexibleHeight = 1f;
+            size.minHeight = 200f;
+
+            Image area = _scrollRoot.AddComponent<Image>();
+            area.color = new Color(1f, 1f, 1f, 0.04f);
+
+            _scroll = _scrollRoot.AddComponent<ScrollRect>();
+
+            RectTransform viewport = NewRect("Окно", scrollRect);
+            Stretch(viewport);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            Image catcher = viewport.gameObject.AddComponent<Image>();   // нужен, чтобы окно принимало перетаскивание
+            catcher.color = new Color(0f, 0f, 0f, 0.01f);
+
+            _content = NewRect("Содержимое", viewport);
+            _content.anchorMin = new Vector2(0f, 1f);
+            _content.anchorMax = new Vector2(1f, 1f);
+            _content.pivot = new Vector2(0.5f, 1f);
+            _content.sizeDelta = Vector2.zero;
+            AddVertical(_content, 6f);
+            ContentSizeFitter fitter = _content.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            _scroll.viewport = viewport;
+            _scroll.content = _content;
+            _scroll.horizontal = false;
+            _scroll.vertical = true;
+            _scroll.movementType = ScrollRect.MovementType.Clamped;
+            _scroll.scrollSensitivity = 40f;
+        }
+
+        private void ScrollBy(float pixels)
+        {
+            if (_collapsed || _scroll == null || _scroll.viewport == null) return;
+            float range = _content.rect.height - _scroll.viewport.rect.height;
+            if (range <= 1f) return;
+            _scroll.verticalNormalizedPosition = Mathf.Clamp01(_scroll.verticalNormalizedPosition - pixels / range);
+        }
+
+        private void ToggleCollapsed()
+        {
+            _collapsed = !_collapsed;
+            _topBox.gameObject.SetActive(!_collapsed);
+            _scrollRoot.SetActive(!_collapsed);
+            _root.sizeDelta = _collapsed ? new Vector2(panelSize.x, 92f) : panelSize;
+            if (_collapseLabel != null) _collapseLabel.text = _collapsed ? "Развернуть" : "Свернуть";
+        }
+
+        // ---------- содержимое ----------
+
+        private void Update()
+        {
+            if (!_built || preview == null) return;
+            if (_builtVersion != preview.MenuVersion)
+            {
+                // Пока кнопка нажата, панель не пересоздаём: иначе кнопка под лучом исчезнет до отпускания и клик потеряется.
+                if (IsPressing())
+                {
+                    if (logClicks && !_deferLogged)
+                    {
+                        Debug.Log("XrMenuPanel: меню изменилось, пока кнопка нажата; перерисовка отложена до отпускания.");
+                        _deferLogged = true;
+                    }
+                    return;
+                }
+                RebuildContent();
+            }
+        }
+
+        internal void NotePress(string label, bool down)
+        {
+            if (down)
+            {
+                _pressed++;
+                _lastDown = Time.unscaledTime;
+                _deferLogged = false;
+            }
+            else _pressed = Mathf.Max(0, _pressed - 1);
+
+            if (logClicks) Debug.Log("XrMenuPanel: кнопка «" + label + "» " + (down ? "нажата." : "отпущена."));
+        }
+
+        internal void NoteFire(string label, string how, bool hasAction)
+        {
+            if (logClicks)
+                Debug.Log("XrMenuPanel: кнопка «" + label + "» сработала (" + how + ")" + (hasAction ? "." : ", но у неё нет действия (кнопка недоступна)."));
+        }
+
+        private bool IsPressing()
+        {
+            return _pressed > 0 && Time.unscaledTime - _lastDown < 1.5f;
+        }
+
+        private void RebuildContent()
+        {
+            _builtVersion = preview.MenuVersion;
+            _pressed = 0;
+            MenuModel menu = preview.Menu;
+
+            Clear(_topBox);
+            Clear(_content);
+            BuildBlocks(_topBox, menu.Top);
+            BuildBlocks(_content, menu.Body);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_root);
+        }
+
+        private static void Clear(RectTransform parent)
+        {
+            for (int i = parent.childCount - 1; i >= 0; i--)
+            {
+                Transform child = parent.GetChild(i);
+                child.SetParent(null, false);   // сразу убираем из раскладки, а сам объект уничтожится в конце кадра
+                Destroy(child.gameObject);
+            }
+        }
+
+        private void BuildBlocks(RectTransform parent, System.Collections.Generic.List<MenuBlock> blocks)
+        {
+            for (int i = 0; i < blocks.Count; i++) BuildBlock(parent, blocks[i]);
+        }
+
+        private UnityAction Click(Action action)
+        {
+            if (action == null) return null;
+            return () => { if (preview != null) preview.MenuInvoke(action); };
+        }
+
+        private void BuildBlock(RectTransform parent, MenuBlock b)
+        {
+            switch (b.Kind)
+            {
+                case MenuKind.Label:
+                    MakeText(parent, b.Text, 24, FontStyle.Normal, new Color(0.9f, 0.9f, 0.92f), TextAnchor.UpperLeft);
+                    break;
+
+                case MenuKind.Status:
+                    MakeText(parent, b.Text, 26, FontStyle.Bold, new Color(1f, 0.9f, 0.3f), TextAnchor.UpperLeft);
+                    break;
+
+                case MenuKind.Header:
+                    MakeButton(parent, (b.On ? "[-] " : "[+] ") + b.Text, HeaderColor, Color.white, Click(b.Action), true, 60f, -1f, TextAnchor.MiddleLeft);
+                    break;
+
+                case MenuKind.Button:
+                    if (!b.Enabled)
+                        MakeButton(parent, b.Text, DisabledColor, DimText, null, false, 64f, -1f, TextAnchor.MiddleCenter);
+                    else if (b.On)
+                        MakeButton(parent, b.Text, ButtonOnColor, Color.black, Click(b.Action), true, 64f, -1f, TextAnchor.MiddleCenter);
+                    else
+                        MakeButton(parent, b.Text, ButtonColor, Color.white, Click(b.Action), true, 64f, -1f, TextAnchor.MiddleCenter);
+                    break;
+
+                case MenuKind.Row:
+                {
+                    RectTransform row = NewRect("Строка", parent);
+                    HorizontalLayoutGroup layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+                    layout.spacing = 6f;
+                    layout.childControlWidth = true;
+                    layout.childControlHeight = true;
+                    layout.childForceExpandWidth = true;
+                    layout.childForceExpandHeight = false;
+                    if (b.Cells != null) BuildBlocks(row, b.Cells);
+                    break;
+                }
+
+                case MenuKind.ColorLine:
+                {
+                    RectTransform row = NewRow(parent, TextAnchor.MiddleLeft, 8f);
+                    RectTransform sample = NewRect("Образец", row);
+                    Image color = sample.gameObject.AddComponent<Image>();
+                    color.color = b.Tint;
+                    color.raycastTarget = false;
+                    LayoutElement sampleSize = sample.gameObject.AddComponent<LayoutElement>();
+                    sampleSize.minWidth = 34f;
+                    sampleSize.preferredWidth = 34f;
+                    sampleSize.minHeight = 34f;
+                    sampleSize.preferredHeight = 34f;
+                    if (b.Action != null)
+                    {
+                        MakeButton(row, b.Text, ButtonColor, Color.white, Click(b.Action), true, 56f, -1f, TextAnchor.MiddleLeft);
+                    }
+                    else
+                    {
+                        Text text = MakeText(row, b.Text, 24, FontStyle.Normal, Color.white, TextAnchor.MiddleLeft);
+                        LayoutElement textSize = text.gameObject.AddComponent<LayoutElement>();
+                        textSize.flexibleWidth = 1f;
+                    }
+                    break;
+                }
+
+                case MenuKind.Swatch:
+                {
+                    Color text = Luminance(b.Tint) > 0.55f ? Color.black : Color.white;
+                    MakeButton(parent, b.Text, b.Tint, text, Click(b.Action), true, 64f, -1f, TextAnchor.MiddleCenter);
+                    break;
+                }
+
+                case MenuKind.Check:
+                    MakeButton(parent, (b.On ? "[x] " : "[  ] ") + b.Text, b.On ? ButtonOnColor : ButtonColor,
+                        b.On ? Color.black : Color.white, Click(b.Action), true, 60f, -1f, TextAnchor.MiddleLeft);
+                    break;
+
+                case MenuKind.Stepper:
+                {
+                    RectTransform row = NewRow(parent, TextAnchor.MiddleCenter, 8f);
+                    Text title = MakeText(row, b.Text, 24, FontStyle.Normal, Color.white, TextAnchor.MiddleLeft);
+                    LayoutElement titleSize = title.gameObject.AddComponent<LayoutElement>();
+                    titleSize.flexibleWidth = 1f;
+                    titleSize.minWidth = 150f;
+                    MakeButton(row, "-", ButtonColor, Color.white, Click(b.Action), true, 64f, 72f, TextAnchor.MiddleCenter);
+                    Text value = MakeText(row, b.Value, 24, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+                    LayoutElement valueSize = value.gameObject.AddComponent<LayoutElement>();
+                    valueSize.minWidth = 110f;
+                    valueSize.preferredWidth = 110f;
+                    MakeButton(row, "+", ButtonColor, Color.white, Click(b.Action2), true, 64f, 72f, TextAnchor.MiddleCenter);
+                    break;
+                }
+
+                case MenuKind.Space:
+                {
+                    RectTransform gap = NewRect("Отступ", parent);
+                    LayoutElement gapSize = gap.gameObject.AddComponent<LayoutElement>();
+                    gapSize.minHeight = 10f;
+                    gapSize.preferredHeight = 10f;
+                    break;
+                }
+            }
+        }
+
+        // ---------- элементы uGUI ----------
+
+        private static RectTransform NewRect(string objectName, RectTransform parent)
+        {
+            var go = new GameObject(objectName, typeof(RectTransform));
+            RectTransform rect = go.GetComponent<RectTransform>();
+            rect.SetParent(parent, false);
+            return rect;
+        }
+
+        private static void Stretch(RectTransform rect)
+        {
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+        }
+
+        private static void AddVertical(RectTransform rect, float spacing)
+        {
+            VerticalLayoutGroup layout = rect.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.spacing = spacing;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+        }
+
+        private static RectTransform NewRow(RectTransform parent, TextAnchor alignment, float spacing)
+        {
+            RectTransform row = NewRect("Строка", parent);
+            HorizontalLayoutGroup layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.spacing = spacing;
+            layout.childAlignment = alignment;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+            return row;
+        }
+
+        private static float Luminance(Color c) { return 0.3f * c.r + 0.59f * c.g + 0.11f * c.b; }
+
+        private Text MakeText(RectTransform parent, string text, int size, FontStyle style, Color color, TextAnchor alignment)
+        {
+            RectTransform rect = NewRect("Текст", parent);
+            Text label = rect.gameObject.AddComponent<Text>();
+            label.font = _font;
+            label.text = text;
+            label.fontSize = size;
+            label.fontStyle = style;
+            label.color = color;
+            label.alignment = alignment;
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.verticalOverflow = VerticalWrapMode.Overflow;
+            label.raycastTarget = false;
+            return label;
+        }
+
+        // width меньше нуля: кнопка занимает всё свободное место в строке.
+        private Button MakeButton(RectTransform parent, string text, Color back, Color textColor, UnityAction click,
+            bool enabled, float height, float width, TextAnchor alignment)
+        {
+            RectTransform rect = NewRect("Кнопка", parent);
+            Image image = rect.gameObject.AddComponent<Image>();
+            image.color = back;
+
+            Button button = rect.gameObject.AddComponent<Button>();
+            button.targetGraphic = image;
+            ColorBlock colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(0.80f, 0.90f, 1f, 1f);
+            colors.pressedColor = new Color(0.60f, 0.70f, 0.80f, 1f);
+            colors.selectedColor = Color.white;
+            colors.disabledColor = Color.white;
+            colors.fadeDuration = 0.05f;
+            button.colors = colors;
+            Navigation navigation = new Navigation();
+            navigation.mode = Navigation.Mode.None;
+            button.navigation = navigation;
+            button.interactable = enabled;
+
+            // Нажатие обрабатывает сторож (клик и запасной путь по отпусканию), а не button.onClick.
+            XrMenuButtonProbe probe = rect.gameObject.AddComponent<XrMenuButtonProbe>();
+            probe.Owner = this;
+            probe.Label = text;
+            probe.Action = click;
+
+            LayoutElement size = rect.gameObject.AddComponent<LayoutElement>();
+            size.minHeight = height;
+            size.preferredHeight = height;
+            if (width > 0f)
+            {
+                size.minWidth = width;
+                size.preferredWidth = width;
+            }
+            else size.flexibleWidth = 1f;
+
+            RectTransform labelRect = NewRect("Надпись", rect);
+            Stretch(labelRect);
+            labelRect.offsetMin = new Vector2(10f, 4f);
+            labelRect.offsetMax = new Vector2(-10f, -4f);
+            Text label = labelRect.gameObject.AddComponent<Text>();
+            label.font = _font;
+            label.text = text;
+            label.fontSize = 26;
+            label.color = textColor;
+            label.alignment = alignment;
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = 14;
+            label.resizeTextMaxSize = 26;
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
+            label.raycastTarget = false;
+            return button;
+        }
+
+        // ---------- положение панели ----------
+
+        private Camera GetHead()
+        {
+            if (head == null) head = Camera.main;
+            if (head == null) head = FindFirstObjectByType<Camera>();
+            return head;
+        }
+
+        private void LateUpdate()
+        {
+            if (!_built) return;
+            Camera cam = GetHead();
+            if (cam == null) return;
+            if (_canvas.worldCamera != cam) _canvas.worldCamera = cam;
+
+            Transform eyes = cam.transform;
+            Vector3 flat = eyes.forward;
+            flat.y = 0f;
+            if (flat.sqrMagnitude > 0.0001f) _flat = flat.normalized;   // если смотрят строго вверх или вниз, берём прежнее направление
+
+            Vector3 targetPosition = TargetPosition(eyes);
+            Quaternion targetRotation = Quaternion.LookRotation(_flat, Vector3.up);
+
+            Vector3 away = transform.position - eyes.position;
+            away.y = 0f;
+            float far = (transform.position - targetPosition).magnitude;
+
+            // В первый раз, а также после телепорта риг-а в комнату (расстояние в несколько метров), ставим панель сразу.
+            if (!_placed || far > 4f)
+            {
+                transform.position = targetPosition;
+                transform.rotation = targetRotation;
+                _placed = true;
+                _following = false;
+                return;
+            }
+
+            float angle = away.sqrMagnitude < 0.0001f ? 180f : Vector3.Angle(_flat, away);
+            if (!_following && (angle > followAngle || Mathf.Abs(away.magnitude - distance) > 0.5f)) _following = true;
+
+            if (_following)
+            {
+                float t = 1f - Mathf.Exp(-followSpeed * Time.deltaTime);
+                transform.position = Vector3.Lerp(transform.position, targetPosition, t);
+                transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, t);
+                if (far < 0.08f) _following = false;
+            }
+        }
+
+        private Vector3 TargetPosition(Transform eyes)
+        {
+            Vector3 position = eyes.position + _flat * distance;
+            position.y = eyes.position.y + topAboveEyes;
+            return position;
+        }
+    }
+}
