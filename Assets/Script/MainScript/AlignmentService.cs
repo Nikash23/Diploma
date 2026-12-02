@@ -7,7 +7,7 @@ namespace XRInterior.Alignment
     /// <summary>
     /// Привязка проекта к комнате (A-05). Владелец: разработчик A.
     /// Двигает projectRoot. Поворот делается вокруг начала координат проекта.
-    /// Калибровка живёт только в текущем запуске (между запусками её хранит A-06).
+    /// Между запусками привязку хранит AnchorStore (A-06).
     /// </summary>
     public class AlignmentService : MonoBehaviour, IAlignmentService
     {
@@ -78,9 +78,23 @@ namespace XRInterior.Alignment
             Apply(Current.Offset + offset, Current.RotationY + rotationYDegrees, Current.Quality);
         }
 
+        // Сохранить текущую привязку как spatial anchor (A-06).
         public void SaveAnchor()
         {
-            Debug.Log("[Align] SaveAnchor: not implemented yet (A-06)");
+            var store = GetComponent<AnchorStore>();
+            if (store == null)
+            {
+                Debug.LogWarning("[Align] SaveAnchor: add AnchorStore to this object");
+                return;
+            }
+            store.Save();
+        }
+
+        // Применить привязку, восстановленную по anchor (вызывает AnchorStore).
+        public AlignmentResult ApplyRestored(Vector3 position, float rotationY,
+                                             float quality, string anchorId)
+        {
+            return Apply(position, rotationY, quality, anchorId);
         }
 
         public void Reset()
@@ -91,7 +105,7 @@ namespace XRInterior.Alignment
             AlignmentChanged?.Invoke(Current);
         }
 
-        private AlignmentResult Apply(Vector3 pos, float rotY, float quality)
+        private AlignmentResult Apply(Vector3 pos, float rotY, float quality, string anchorId = "")
         {
             projectRoot.SetPositionAndRotation(pos, Quaternion.Euler(0f, rotY, 0f));
             projectRoot.gameObject.SetActive(true);
@@ -101,7 +115,7 @@ namespace XRInterior.Alignment
                 Offset = pos,
                 RotationY = rotY,
                 Quality = quality,
-                AnchorId = ""
+                AnchorId = anchorId
             };
             AlignmentChanged?.Invoke(Current);
             return Current;
