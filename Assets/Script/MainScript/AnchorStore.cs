@@ -176,7 +176,11 @@ namespace XRInterior.Alignment
 
                 if (previousAnchor != null) Destroy(previousAnchor.gameObject);
                 if (previous != null)
-                    await OVRSpatialAnchor.EraseAnchorsAsync(null, new[] { Guid.Parse(previous.anchorId) });
+                {
+                    var erased = await OVRSpatialAnchor.EraseAnchorsAsync(null, new[] { Guid.Parse(previous.anchorId) });
+                    if (!erased.Success)
+                        Log($"WARNING: old anchor {previous.anchorId} was not erased ({erased.Status})");
+                }
 
                 run = Run.Baseline;
                 following = true;

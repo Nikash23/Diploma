@@ -13,6 +13,8 @@ namespace XRInterior.Alignment
     public class AlignmentService : MonoBehaviour, IAlignmentService
     {
         [SerializeField] private Transform projectRoot;
+        [Tooltip("AnchorStore (A-06). Если пусто, ищется на этом же объекте.")]
+        [SerializeField] private AnchorStore anchorStore;
 
         [Tooltip("Высота пола, если MRUK ещё не загрузил комнату. При Floor-origin это 0.")]
         [SerializeField] private float fallbackFloorY = 0f;
@@ -106,10 +108,10 @@ namespace XRInterior.Alignment
         // Сохранить текущую привязку как spatial anchor (A-06).
         public void SaveAnchor()
         {
-            var store = GetComponent<AnchorStore>();
+            var store = anchorStore != null ? anchorStore : GetComponent<AnchorStore>();
             if (store == null)
             {
-                Debug.LogWarning("[Align] SaveAnchor: add AnchorStore to this object");
+                Debug.LogWarning("[Align] SaveAnchor: set AnchorStore in the Inspector or add it to this object");
                 return;
             }
             store.Save();
