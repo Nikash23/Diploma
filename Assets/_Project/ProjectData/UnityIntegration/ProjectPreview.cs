@@ -682,6 +682,14 @@ namespace XrInterior.ProjectData.UnityIntegration
             public bool Current;
         }
 
+        private sealed class VariantUi
+        {
+            public string Id;
+            public string Name;
+            public int Objects;
+            public bool Active;
+        }
+
         private sealed class ItemUi
         {
             public string Id;
@@ -721,6 +729,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             public string MaterialTitle = "";
             public bool CanResetMaterial;
             public List<SwatchUi> Swatches = new List<SwatchUi>();
+            public List<VariantUi> Variants = new List<VariantUi>();
+            public string ActiveVariantName = "";
         }
 
         private void BuildCategories()
@@ -765,6 +775,13 @@ namespace XrInterior.ProjectData.UnityIntegration
                 ui.CanRedo = _commands.CanRedo;
                 ui.UndoName = ui.CanUndo ? _commands.NextUndoName : "";
                 ui.RedoName = ui.CanRedo ? _commands.NextRedoName : "";
+
+                foreach (Variant v in p.Variants)
+                {
+                    bool active = v.Id == p.ActiveVariantId;
+                    ui.Variants.Add(new VariantUi { Id = v.Id, Name = v.Name, Objects = VariantRules.CountObjects(p, v), Active = active });
+                    if (active) ui.ActiveVariantName = v.Name;
+                }
 
                 if (p.Rooms.Count > 0)
                 {
@@ -910,6 +927,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             }
 
             top.Add(MenuBlock.Label("Проект: " + ui.Title));
+            if (ui.ActiveVariantName.Length > 0)
+                top.Add(MenuBlock.Label("Вариант планировки: " + ui.ActiveVariantName + " (" + ui.Variants.Count + " всего)"));
             top.Add(MenuBlock.Label("Стен: " + ui.Walls + "   Предметов: " + ui.Objects + "   Команд в истории: " + ui.UndoCount));
             top.Add(MenuBlock.Status("» " + _status));
 
@@ -941,6 +960,9 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             if (AddHeader(body, "add", "Добавить"))
                 AddAddSection(body, ui);
+
+            if (AddHeader(body, "variants", "Варианты планировки"))
+                AddVariantsSection(body, ui);
 
             if (AddHeader(body, "room", "Комната и потолок"))
                 AddRoomSection(body);
@@ -1098,6 +1120,54 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             m.Add(MenuBlock.Space());
             m.Add(MenuBlock.Button("Добавить перегородку", AddPartitionAction, ui.HasRoom));
+        }
+
+        // ---------- варианты планировки (B-04) ----------
+
+        private void AddVariantsSection(List<MenuBlock> m, UiState ui)
+        {
+            m.Add(MenuBlock.Label("Варианты отличаются расстановкой мебели. Стены, окна, двери и материалы общие. Нажмите на вариант, чтобы открыть его."));
+            foreach (VariantUi v in ui.Variants)
+            {
+                string id = v.Id;
+                string text = v.Name + " - предметов: " + v.Objects + (v.Active ? "   (открыт)" : "");
+                m.Add(MenuBlock.Button(text, () => SwitchVariant(id), !v.Active, v.Active));
+            }
+            m.Add(MenuBlock.Row(
+                MenuBlock.Button("Новый: копия текущего", () => CreateVariant(true)),
+                MenuBlock.Button("Новый: пустой", () => CreateVariant(false))));
+            m.Add(MenuBlock.Button("Удалить открытый вариант", DeleteActiveVariant, ui.Variants.Count > 1));
+        }
+
+        private void SwitchVariant(string variantId)
+        {
+            Variant v = VariantRules.Find(_projects.Current, variantId);
+            if (v == null) return;
+            _commands.Execute(new SwitchVariantCommand(variantId, "Открыть «" + v.Name + "»"));
+            _selection.Refresh(_projects.Current);
+            _status = "Открыт вариант «" + v.Name + "».";
+        }
+
+        private void CreateVariant(bool copyCurrent)
+        {
+            var command = new CreateVariantCommand(copyCurrent);
+            _commands.Execute(command);
+            _selection.Refresh(_projects.Current);
+            Variant v = VariantRules.Find(_projects.Current, command.VariantId);
+            _status = "Создан и открыт " + (v != null ? "«" + v.Name + "»" : "новый вариант")
+                      + (copyCurrent ? " (копия расстановки)." : " (без мебели).");
+        }
+
+        private void DeleteActiveVariant()
+        {
+            Project p = _projects.Current;
+            Variant active = VariantRules.Active(p);
+            if (active == null || p.Variants.Count <= 1) { _status = "Последний вариант удалить нельзя."; return; }
+            string name = active.Name;
+            _commands.Execute(new DeleteVariantCommand(active.Id));
+            _selection.Refresh(p);
+            Variant now = VariantRules.Active(p);
+            _status = "Вариант «" + name + "» удалён. Открыт «" + (now != null ? now.Name : "?") + "». Вернуть: «Отменить».";
         }
 
         private void AddRoomSection(List<MenuBlock> m)

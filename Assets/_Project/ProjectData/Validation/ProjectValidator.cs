@@ -41,6 +41,8 @@ namespace XrInterior.ProjectData
             foreach (var w in p.Walls) { Register("стена", w.Id); if (w.Id != null && !walls.ContainsKey(w.Id)) walls[w.Id] = w; }
             foreach (var o in p.Openings) { Register("проём", o.Id); if (o.Id != null && !openings.ContainsKey(o.Id)) openings[o.Id] = o; }
             foreach (var o in p.Objects) { Register("объект", o.Id); if (o.Id != null) objects.Add(o.Id); }
+            if (p.InactiveObjects != null)
+                foreach (var o in p.InactiveObjects) { Register("объект другого варианта", o.Id); if (o.Id != null) objects.Add(o.Id); }
             foreach (var l in p.Lights) Register("светильник", l.Id);
             foreach (var v in p.Variants) Register("вариант", v.Id);
             foreach (var s in p.SpaceSnapshots)
@@ -97,6 +99,10 @@ namespace XrInterior.ProjectData
             foreach (var o in p.Objects)
                 if (string.IsNullOrWhiteSpace(o.CatalogId))
                     errors.Add("Объект '" + o.Id + "': не указан catalogId.");
+            if (p.InactiveObjects != null)
+                foreach (var o in p.InactiveObjects)
+                    if (string.IsNullOrWhiteSpace(o.CatalogId))
+                        errors.Add("Объект '" + o.Id + "': не указан catalogId.");
 
             foreach (var m in p.MaterialOverrides)
             {

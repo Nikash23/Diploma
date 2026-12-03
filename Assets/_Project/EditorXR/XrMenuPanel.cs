@@ -7,9 +7,11 @@
 // Это тестовый интерфейс: готовое оформление сделает роль C.
 
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.InputSystem;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit.UI;
@@ -40,6 +42,12 @@ namespace XrInterior.EditorXR
         [Tooltip("Писать в Console каждое нажатие кнопки панели (пока проверяем VR-интерфейс без гарнитуры)")]
         public bool logClicks = true;
 
+        [Header("Мышь (проверка на компьютере без шлема)")]
+        [Tooltip("Нажимать кнопки панели левой кнопкой мыши и листать список колесом. На Quest мыши нет, там это ни на что не влияет.")]
+        public bool mouseControl = true;
+        [Tooltip("На сколько пикселей панели сдвигается список за один щелчок колеса")]
+        public float wheelStep = 90f;
+
         [Header("Размер панели")]
         public Vector2 panelSize = new Vector2(640f, 860f);
         [Tooltip("Размер одного пикселя панели в метрах")]
@@ -62,6 +70,9 @@ namespace XrInterior.EditorXR
         private int _pressed;
         private float _lastDown;
         private bool _deferLogged;
+        private readonly List<XrMenuButtonProbe> _probes = new List<XrMenuButtonProbe>();
+        private float _lastFire = -10f;
+        private bool _lockedLogged;
 
         private static readonly Color PanelColor = new Color(0.07f, 0.08f, 0.10f, 0.94f);
         private static readonly Color ButtonColor = new Color(0.20f, 0.24f, 0.30f, 1f);
@@ -250,6 +261,7 @@ namespace XrInterior.EditorXR
         private void Update()
         {
             if (!_built || preview == null) return;
+            HandleMouse();
             if (_builtVersion != preview.MenuVersion)
             {
                 // Пока кнопка нажата, панель не пересоздаём: иначе кнопка под лучом исчезнет до отпускания и клик потеряется.
@@ -264,6 +276,69 @@ namespace XrInterior.EditorXR
                 }
                 RebuildContent();
             }
+        }
+
+        // ---------- мышь ----------
+
+        // Курсор над панелью: колесо листает список, левая кнопка нажимает кнопку под курсором.
+        private void HandleMouse()
+        {
+            if (!mouseControl) return;
+            Mouse mouse = Mouse.current;
+            if (mouse == null) return;
+            Camera cam = GetHead();
+            if (cam == null) return;
+
+            // Курсор захвачен (симулятор крутит им камеру): его положение ничего не значит.
+            if (Cursor.lockState == CursorLockMode.Locked)
+            {
+                if (logClicks && !_lockedLogged && mouse.leftButton.wasPressedThisFrame)
+                {
+                    Debug.Log("XrMenuPanel: курсор захвачен симулятором, мышью панель не нажать. Нажмите T, чтобы освободить курсор.");
+                    _lockedLogged = true;
+                }
+                return;
+            }
+
+            Vector2 pos = mouse.position.ReadValue();
+            if (!RectTransformUtility.RectangleContainsScreenPoint(_root, pos, cam)) return;
+
+            float wheel = mouse.scroll.ReadValue().y;
+            if (Mathf.Abs(wheel) > 0.01f)
+            {
+                // На разных системах один щелчок колеса - это 1 или 120; приводим к числу щелчков.
+                float notches = Mathf.Max(1f, Mathf.Abs(wheel) / 120f);
+                ScrollBy(-Mathf.Sign(wheel) * wheelStep * notches);
+            }
+
+            if (!mouse.leftButton.wasPressedThisFrame) return;
+            XrMenuButtonProbe hit = ProbeAt(pos, cam);
+            if (hit != null) hit.FireFromMouse();
+        }
+
+        private XrMenuButtonProbe ProbeAt(Vector2 screen, Camera cam)
+        {
+            _probes.RemoveAll(p => p == null);
+            bool inViewport = _scroll != null && _scroll.viewport != null
+                              && RectTransformUtility.RectangleContainsScreenPoint(_scroll.viewport, screen, cam);
+            foreach (XrMenuButtonProbe p in _probes)
+            {
+                if (!p.isActiveAndEnabled || !p.transform.IsChildOf(_root)) continue;   // скрыта или уже удалена
+                if (p.transform.IsChildOf(_content) && !inViewport) continue;            // кнопка списка вне окна прокрутки
+                if (RectTransformUtility.RectangleContainsScreenPoint((RectTransform)p.transform, screen, cam)) return p;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Одно нажатие мыши в симуляторе может дойти и через мышь, и через луч контроллера (левая кнопка - это ещё и триггер).
+        /// Чтобы кнопка не сработала дважды, второе срабатывание в течение 0,35 с пропускается.
+        /// </summary>
+        internal bool TryBeginFire()
+        {
+            if (Time.unscaledTime - _lastFire < 0.35f) return false;
+            _lastFire = Time.unscaledTime;
+            return true;
         }
 
         internal void NotePress(string label, bool down)
@@ -514,6 +589,7 @@ namespace XrInterior.EditorXR
             probe.Owner = this;
             probe.Label = text;
             probe.Action = click;
+            _probes.Add(probe);
 
             LayoutElement size = rect.gameObject.AddComponent<LayoutElement>();
             size.minHeight = height;

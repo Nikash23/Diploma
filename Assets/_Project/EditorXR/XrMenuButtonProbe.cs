@@ -38,10 +38,22 @@ namespace XrInterior.EditorXR
             Fire("клик");
         }
 
+        /// <summary>Нажатие мышью (XrMenuPanel.HandleMouse): выполняет действие, как клик лучом.</summary>
+        public void FireFromMouse()
+        {
+            _fired = false;
+            Fire("мышь");
+        }
+
         private void Fire(string how)
         {
             if (_fired) return;
             _fired = true;
+            if (Owner != null && !Owner.TryBeginFire())
+            {
+                if (Owner.logClicks) Debug.Log("XrMenuPanel: кнопка «" + Label + "» уже сработала только что, повтор (" + how + ") пропущен.");
+                return;
+            }
             if (Owner != null) Owner.NoteFire(Label, how, Action != null);
             if (Action != null) Action();
         }

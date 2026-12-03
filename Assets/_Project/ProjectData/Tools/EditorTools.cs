@@ -484,6 +484,12 @@ namespace XrInterior.ProjectData
             PlacedObject obj = p.Objects.Find(o => o.Id == id);
             if (obj != null)
             {
+                // Предмет есть и в других вариантах планировки (B-04): убираем его только из открытого.
+                if (VariantRules.IsPresentInOtherVariant(p, obj.Id))
+                {
+                    _commands.Execute(new HideObjectInVariantCommand(obj.Id));
+                    return ToolResult.Ok("Убрано из этого варианта (в других вариантах предмет остался).");
+                }
                 _commands.Execute(new RemoveObjectCommand(obj.Id, "Удалить объект"));
                 return ToolResult.Ok("Удалено.");
             }

@@ -32,6 +32,19 @@ namespace XrInterior.ProjectData
         public List<Variant> Variants { get; set; } = new List<Variant>();
         public string ActiveVariantId { get; set; }
 
+        /// <summary>
+        /// Предметы, которых нет в открытом варианте планировки, но которые есть в других вариантах (B-04).
+        /// В Objects всегда лежат только предметы открытого варианта, поэтому весь остальной код (сцена, выбор,
+        /// коллизии, материалы) про варианты ничего не знает. Пустой список в JSON не пишется.
+        /// </summary>
+        public List<PlacedObject> InactiveObjects { get; set; } = new List<PlacedObject>();
+
+        /// <summary>Newtonsoft вызывает этот метод сам: пустой список не попадает в файл (старые файлы не меняются).</summary>
+        public bool ShouldSerializeInactiveObjects()
+        {
+            return InactiveObjects != null && InactiveObjects.Count > 0;
+        }
+
         public List<Alignment> Alignments { get; set; } = new List<Alignment>();
         public List<SpaceSnapshot> SpaceSnapshots { get; set; } = new List<SpaceSnapshot>();
         public List<ComparisonResult> ComparisonResults { get; set; } = new List<ComparisonResult>();
