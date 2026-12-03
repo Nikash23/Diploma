@@ -970,6 +970,7 @@ GameObject:
   - component: {fileID: 1225722297}
   - component: {fileID: 1225722296}
   - component: {fileID: 1225722295}
+  - component: {fileID: 1225722298}
   m_Layer: 0
   m_Name: AlignmentSystem
   m_TagString: Untagged
@@ -1036,6 +1037,22 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1225722298
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1225722294}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 94efac308686fb744be3dd44447c99a7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Alignment.AnchorStore
+  alignment: {fileID: 1225722296}
+  projectRoot: {fileID: 1765638340}
+  rightController: {fileID: 123933684}
+  head: {fileID: 123933683}
 --- !u!1 &1344879013
 GameObject:
   m_ObjectHideFlags: 0
