@@ -1,4 +1,5 @@
 using System;
+using Meta.XR.MRUtilityKit;
 using UnityEngine;
 using XRInterior.Contracts;
 
@@ -12,6 +13,12 @@ namespace XRInterior.Alignment
     public class AlignmentService : MonoBehaviour, IAlignmentService
     {
         [SerializeField] private Transform projectRoot;
+
+        [Tooltip("Высота пола, если MRUK ещё не загрузил комнату. При Floor-origin это 0.")]
+        [SerializeField] private float fallbackFloorY = 0f;
+
+        [Tooltip("Отказ, если расстояние A–B отличается от проектного больше этого значения, м.")]
+        [SerializeField] private float maxBaselineError = 0.10f;
 
         public AlignmentResult Current { get; private set; }
         public event Action<AlignmentResult> AlignmentChanged;
@@ -51,16 +58,20 @@ namespace XRInterior.Alignment
             float localAngle = Mathf.Atan2(localVec.y, localVec.x) * Mathf.Rad2Deg;
             float rotY = Mathf.DeltaAngle(worldAngle, localAngle);
 
+            // Опора на середину отрезка A–B: ошибка базы делится поровну между A и B.
             Quaternion rot = Quaternion.Euler(0f, rotY, 0f);
-            Vector3 localA3 = new Vector3(localA.x, 0f, localA.y);
-            Vector3 pos = worldA - rot * localA3;
-            pos.y = (worldA.y + worldB.y) * 0.5f;
+            Vector3 midWorld = (worldA + worldB) * 0.5f;
+            Vector2 midLocal2 = (localA + localB) * 0.5f;
+            Vector3 midLocal = new Vector3(midLocal2.x, 0f, midLocal2.y);
+            Vector3 pos = midWorld - rot * midLocal;
+            // Пол проекта = пол комнаты (а не высота контроллера в руке).
+            pos.y = GetFloorY();
 
             float lengthError = Mathf.Abs(worldVec.magnitude - localVec.magnitude);
             Debug.Log($"[Align] distance between points: measured {worldVec.magnitude:F3} m, expected {localVec.magnitude:F3} m");
-            if (lengthError > 0.30f)
+            if (lengthError > maxBaselineError)
             {
-                Debug.LogWarning($"[Align] REJECTED: distance differs by {lengthError:F3} m. Check marks or Ref A/Ref B");
+                Debug.LogWarning($"[Align] REJECTED: distance differs by {lengthError:F3} m (limit {maxBaselineError:F2} m). Check marks or Ref A/Ref B");
                 return new AlignmentResult { Success = false };
             }
             float quality = Mathf.Clamp01(1f - lengthError / 0.10f) * 100f;
@@ -69,6 +80,20 @@ namespace XRInterior.Alignment
                       $"baseline error={lengthError:F3} m quality={quality:F0}");
 
             return Apply(pos, rotY, quality);
+        }
+
+        // Высота пола: из MRUK (пол комнаты), если комната загружена, иначе fallbackFloorY.
+        private float GetFloorY()
+        {
+            MRUK mruk = MRUK.Instance;
+            if (mruk != null)
+            {
+                MRUKRoom room = mruk.GetCurrentRoom();
+                if (room != null && room.FloorAnchor != null)
+                    return room.FloorAnchor.transform.position.y;
+            }
+            Debug.Log($"[Align] MRUK floor not found, using fallback floor y={fallbackFloorY:F2}");
+            return fallbackFloorY;
         }
 
         // Ручная коррекция: сдвиг в метрах (мировые оси) и поворот вокруг начала проекта.
