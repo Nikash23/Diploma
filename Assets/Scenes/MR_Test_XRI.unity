@@ -1130,6 +1130,9 @@ GameObject:
   - component: {fileID: 1225722296}
   - component: {fileID: 1225722295}
   - component: {fileID: 1225722298}
+  - component: {fileID: 1225722301}
+  - component: {fileID: 1225722300}
+  - component: {fileID: 1225722299}
   m_Layer: 0
   m_Name: AlignmentSystem
   m_TagString: Untagged
@@ -1215,6 +1218,70 @@ MonoBehaviour:
   projectRoot: {fileID: 1765638340}
   rightController: {fileID: 123933684}
   head: {fileID: 123933683}
+--- !u!114 &1225722299
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1225722294}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 439018a2daf82534b8d67ac367f1a56b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Alignment.AutoAlignTest
+  service: {fileID: 1225722300}
+  debugInput: 1
+  holdSeconds: 1.5
+--- !u!114 &1225722300
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1225722294}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4930756a7ef0653409fb3f60d2325204, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Alignment.AutoAlignService
+  alignment: {fileID: 1225722296}
+  reality: {fileID: 400853433}
+  outline: {fileID: 1225722301}
+  qualityThreshold: 70
+  applyDraftWhenLow: 1
+  sampleStep: 0.05
+  coarseStep: 0.25
+  gridStep: 0.2
+  gridGate: 0.25
+  inlierGate: 0.2
+  maxWallAngle: 20
+  errorForZeroQuality: 0.15
+  coverageForFullQuality: 0.6
+  ambiguityMargin: 0.3
+  doorTolerance: 0.3
+  icpIterations: 40
+--- !u!114 &1225722301
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1225722294}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e8309f2469117624bb7361272e6df0bf, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Alignment.ProjectOutline
+  corners:
+  - {x: 0.45, y: 0}
+  - {x: 5.83, y: 0}
+  - {x: 5.83, y: 10.04}
+  - {x: 3, y: 10.04}
+  - {x: 3, y: 6.47}
+  - {x: 0, y: 6.47}
+  - {x: 0, y: 0.27}
+  - {x: 0.45, y: 0.27}
 --- !u!1 &1325460468
 GameObject:
   m_ObjectHideFlags: 0
