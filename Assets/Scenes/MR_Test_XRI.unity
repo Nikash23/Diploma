@@ -432,7 +432,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Reality.ComparisonService
   reality: {fileID: 400853433}
-  runTestOnStart: 1
+  runTestOnStart: 0
 --- !u!1 &660068797
 GameObject:
   m_ObjectHideFlags: 0
@@ -1959,6 +1959,92 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &2074094862
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2074094865}
+  - component: {fileID: 2074094864}
+  - component: {fileID: 2074094863}
+  m_Layer: 0
+  m_Name: TransferSystem
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &2074094863
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2074094862}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 873aee467fa3215449a9679058c28956, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Transfer.TransferTest
+  service: {fileID: 2074094864}
+  debugInput: 1
+  developmentBuildOnly: 1
+  holdSeconds: 2
+  useTestProject: 1
+  testProjectName: A-09 VR test room
+  width: 10.04
+  depth: 5.83
+  cutWidth: 3.57
+  cutDepth: 3
+  height: 2.5
+--- !u!114 &2074094864
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2074094862}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 696e86ace5a86e342b4872441a0c969a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Transfer.TransferService
+  modeService: {fileID: 1162106888}
+  reality: {fileID: 400853433}
+  alignment: {fileID: 1225722296}
+  autoAlign: {fileID: 1225722300}
+  anchorStore: {fileID: 1225722298}
+  outline: {fileID: 1225722301}
+  projectRoot: {fileID: 1765638340}
+  autoSpaceSetup: 1
+  scanTimeout: 180
+  manualWhenNoScan: 1
+  preferAnchor: 1
+  anchorWaitSeconds: 60
+  outlineFromProject: 1
+  autoConfirmWhenGood: 1
+  replaceSnapshot: 1
+  askBeforeReplace: 1
+  saveAnchor: 1
+  anchorSaveTimeout: 20
+--- !u!4 &2074094865
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2074094862}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -1.34367, y: 0, z: 1.56094}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -1978,3 +2064,4 @@ SceneRoots:
   - {fileID: 1325460471}
   - {fileID: 2002197509}
   - {fileID: 2049912651}
+  - {fileID: 2074094865}

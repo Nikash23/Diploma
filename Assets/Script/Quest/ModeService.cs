@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using XRInterior.Contracts;
+using XRInterior.Transfer;
 
 public class ModeService : MonoBehaviour, IModeService
 {
@@ -40,10 +41,22 @@ public class ModeService : MonoBehaviour, IModeService
         ModeChanged?.Invoke(mode);
     }
 
+    // Перенос проекта в другой режим.
+    // VR -> MR: TransferService (A-09): passthrough, скан, совмещение, снимок.
+    // MR -> VR: пока только смена режима (полный перенос делается в A-10).
     public void TransferProject(string projectId, AppMode targetMode)
     {
-        // Заглушка: полноценный перенос делается в A-09 и A-10.
         Debug.Log("TransferProject: " + projectId + " -> " + targetMode);
+        if (targetMode == AppMode.MR)
+        {
+            var transfer = FindFirstObjectByType<TransferService>();
+            if (transfer != null)
+            {
+                transfer.TransferToMR(projectId);
+                return;
+            }
+            Debug.LogWarning("TransferProject: TransferService not found, only switching mode");
+        }
         SetMode(targetMode);
     }
 
