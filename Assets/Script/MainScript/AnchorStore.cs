@@ -52,6 +52,25 @@ namespace XRInterior.Alignment
 
         private string FilePath => Path.Combine(Application.persistentDataPath, "alignment_anchor.json");
 
+        // ---------- для переноса VR→MR (A-09) ----------
+
+        /// <summary>Есть сохранённая привязка (файл alignment_anchor.json).</summary>
+        public bool HasSavedAnchor => data != null;
+        /// <summary>Id сохранённого anchor или null.</summary>
+        public string SavedAnchorId => data != null ? data.anchorId : null;
+        /// <summary>Начало проекта в координатах anchor, м.</summary>
+        public Vector3 SavedOffset => data != null ? data.offset : Vector3.zero;
+        /// <summary>Поворот проекта относительно anchor, градусы.</summary>
+        public float SavedRotationY => data != null ? data.rotationY : 0f;
+        /// <summary>Идёт восстановление anchor после запуска (до 5 попыток).</summary>
+        public bool IsRestoring { get; private set; }
+        /// <summary>Проект сейчас следует за восстановленным или сохранённым anchor.</summary>
+        public bool IsFollowing => following;
+        /// <summary>Сохранение закончилось: успех и id anchor (null при ошибке).</summary>
+        public event Action<bool, string> SaveFinished;
+        /// <summary>Восстановление закончилось: true, если anchor найден и применён.</summary>
+        public event Action<bool> RestoreFinished;
+
         private void OnEnable()
         {
             saveButton = new InputAction(type: InputActionType.Button, binding: "<XRController>{RightHand}/secondaryButton");
@@ -76,6 +95,7 @@ namespace XRInterior.Alignment
                 Log("no saved anchor. Calibrate, then press right B");
                 return;
             }
+            IsRestoring = true;
             await Restore();
         }
 
@@ -117,10 +137,11 @@ namespace XRInterior.Alignment
 
         public async void Save()
         {
-            if (busy) { Log("busy, wait"); return; }
-            if (!alignment.Current.Success) { Log("SAVE FAILED: calibrate first"); return; }
+            if (busy) { Log("busy, wait"); SaveFinished?.Invoke(false, null); return; }
+            if (!alignment.Current.Success) { Log("SAVE FAILED: calibrate first"); SaveFinished?.Invoke(false, null); return; }
 
             busy = true;
+            bool saved = false;
             following = false;
             run = Run.None;
             GameObject go = null;
@@ -185,6 +206,7 @@ namespace XRInterior.Alignment
                 run = Run.Baseline;
                 following = true;
                 ApplyFromAnchor(true);
+                saved = true;
                 Log($"SAVED anchor {data.anchorId}");
                 Log("now record reference marks M1..M5 with left trigger");
             }
@@ -196,12 +218,14 @@ namespace XRInterior.Alignment
             finally
             {
                 busy = false;
+                SaveFinished?.Invoke(saved, saved ? data.anchorId : null);
             }
         }
 
         private async Task Restore()
         {
             busy = true;
+            IsRestoring = true;
             int changesAtStart = externalChanges;
             try
             {
@@ -250,6 +274,8 @@ namespace XRInterior.Alignment
             finally
             {
                 busy = false;
+                IsRestoring = false;
+                RestoreFinished?.Invoke(following);
             }
         }
 

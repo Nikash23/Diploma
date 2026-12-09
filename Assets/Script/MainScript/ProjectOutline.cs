@@ -27,10 +27,14 @@ namespace XRInterior.Alignment
 
         public IReadOnlyList<Vector2> Corners => corners;
 
+        /// <summary>Номер версии контура: растёт при каждом SetCorners (для перерисовки).</summary>
+        public int Version { get; private set; }
+
         /// <summary>Заменить контур (например, контуром проекта B).</summary>
         public void SetCorners(IEnumerable<Vector2> points)
         {
             corners = new List<Vector2>(points);
+            Version++;
         }
     }
 }

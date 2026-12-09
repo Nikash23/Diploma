@@ -22,6 +22,7 @@ namespace XRInterior.Alignment
 
         private LineRenderer _line;
         private int _lastCount = -1;
+        private int _lastVersion = -1;
 
         private void OnEnable()
         {
@@ -44,7 +45,7 @@ namespace XRInterior.Alignment
 
         private void Update()
         {
-            if (outline != null && outline.Corners.Count != _lastCount) Rebuild();
+            if (outline != null && (outline.Corners.Count != _lastCount || outline.Version != _lastVersion)) Rebuild();
         }
 
         private void Rebuild()
@@ -52,6 +53,7 @@ namespace XRInterior.Alignment
             if (outline == null || _line == null) return;
             var corners = outline.Corners;
             _lastCount = corners.Count;
+            _lastVersion = outline.Version;
             _line.positionCount = corners.Count;
             for (int i = 0; i < corners.Count; i++)
                 _line.SetPosition(i, new Vector3(corners[i].x, height, corners[i].y));
