@@ -264,8 +264,10 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void OnSelectionChanged(string key)
         {
+            // Маркер горит над выбранным элементом, над всей его группой и над отмеченными для группы предметами (B-13).
+            HashSet<string> lit = HighlightedKeys(key);
             foreach (KeyValuePair<string, GameObject> m in _markers)
-                if (m.Value != null) m.Value.SetActive(m.Key == key);
+                if (m.Value != null) m.Value.SetActive(lit.Contains(m.Key));
         }
 
         // ---------- проект ----------
@@ -385,6 +387,10 @@ namespace XrInterior.ProjectData.UnityIntegration
             Project p = _projects.Current;
             if (p == null) return;
             _selection.Refresh(p);
+            _groupPicker.Refresh(p);
+
+            // Скрытые слои не рисуем (B-13, FR-108).
+            bool showArchitecture = LayerVisible(LayerIds.Architecture);
 
             var rooms = new Dictionary<string, Room>();
             foreach (Room r in p.Rooms) rooms[r.Id] = r;
@@ -395,8 +401,8 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             foreach (Room r in p.Rooms)
             {
-                DrawFloor(r);
-                if (showCeiling) DrawCeiling(r);
+                DrawFloor(r, showArchitecture);
+                if (showCeiling && showArchitecture) DrawCeiling(r);
                 MakeRoomOutline(r.Id + "#" + EditorSelection.PartFloor, r, r.Elevation + 0.03f);
                 MakeRoomOutline(r.Id + "#" + EditorSelection.PartCeiling, r, r.Elevation + r.Height - 0.03f);
                 foreach (PlanPoint pt in r.Boundary)
@@ -405,10 +411,15 @@ namespace XrInterior.ProjectData.UnityIntegration
                     minZ = Mathf.Min(minZ, pt.Z); maxZ = Mathf.Max(maxZ, pt.Z);
                 }
             }
-            foreach (Wall w in p.Walls) DrawWall(w, BaseY(w, rooms));
-            foreach (Opening o in p.Openings) DrawOpening(o, walls, rooms);
-            foreach (PlacedObject o in p.Objects) DrawObject(o);
-            foreach (ProjectLight l in p.Lights) DrawLight(l);
+            if (showArchitecture)
+            {
+                foreach (Wall w in p.Walls) DrawWall(w, BaseY(w, rooms));
+                foreach (Opening o in p.Openings) DrawOpening(o, walls, rooms);
+            }
+            foreach (PlacedObject o in p.Objects)
+                if (LayerVisible(o.Layer ?? LayerIds.Furniture)) DrawObject(o);
+            foreach (ProjectLight l in p.Lights)
+                if (LayerVisible(l.Layer ?? LayerIds.Lighting)) DrawLight(l);
             if (_fakeReality)
                 Box("Реальный стол (имитация)", _reality.Center, _reality.Size, Quaternion.identity,
                     new Color(0.5f, 0.5f, 0.55f));
@@ -605,11 +616,12 @@ namespace XrInterior.ProjectData.UnityIntegration
             go.GetComponent<Renderer>().material.color = l.Enabled ? new Color(1f, 0.9f, 0.3f) : new Color(0.3f, 0.3f, 0.3f);
         }
 
-        private void DrawFloor(Room r)
+        // Пол рисуется всегда: на нём стоит XR-риг. При скрытой архитектуре (B-13) он невидим и не выбирается лучом.
+        private void DrawFloor(Room r, bool visible = true)
         {
             string floorMaterial = MaterialRules.GetMaterialId(_projects.Current, r.Id, MaterialSlots.Floor);
             Color color = floorMaterial != null ? MaterialColor(floorMaterial) : new Color(0.40f, 0.40f, 0.46f);
-            DrawPlane(r, "Пол ", r.Elevation, true, color, true, EditorSelection.PartFloor);
+            DrawPlane(r, "Пол ", r.Elevation, true, color, true, EditorSelection.PartFloor, visible);
         }
 
         // Потолок виден только снизу: сверху его нет, и камеру предпросмотра он не закрывает.
@@ -621,7 +633,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         }
 
         // Плоскость по контуру помещения. facesUp = true: видна сверху (пол); false: видна снизу (потолок).
-        private void DrawPlane(Room r, string namePrefix, float y, bool facesUp, Color color, bool solid, string part)
+        private void DrawPlane(Room r, string namePrefix, float y, bool facesUp, Color color, bool solid, string part,
+            bool visible = true)
         {
             var pts = new List<Vector2>();
             foreach (PlanPoint pt in r.Boundary) pts.Add(new Vector2(pt.X, pt.Z));
@@ -660,6 +673,12 @@ namespace XrInterior.ProjectData.UnityIntegration
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
             if (solid) go.AddComponent<MeshCollider>().sharedMesh = mesh;   // твёрдый пол: на нём стоит XR-риг
             go.GetComponent<Renderer>().material.color = color;
+            if (!visible)
+            {
+                go.name += " (скрыт)";
+                go.GetComponent<Renderer>().enabled = false;
+                return;   // невидимый пол не выбирается: XR-надстройке его не отдаём
+            }
 
             if (PlaneViewBuilt != null) PlaneViewBuilt(go, r, part);
         }
@@ -834,6 +853,8 @@ namespace XrInterior.ProjectData.UnityIntegration
                         PlacedObject o = p.Objects.Find(x => x.Id == target);
                         CatalogItem item = (o != null && _catalog != null) ? _catalog.GetItem(o.CatalogId) : null;
                         ui.SelectionLabel = "Предмет: " + (item != null ? item.Name : (o != null ? o.CatalogId : "?"));
+                        int groupSize = GroupRules.Members(p, target).Count;
+                        if (groupSize >= GroupRules.MinMembers) ui.SelectionLabel += " (группа из " + groupSize + ")";
                         ui.IsWallItem = item != null && item.Placement == PlacementRule.Wall;
                         ui.MaterialTitle = "материал предмета";
                         break;
@@ -996,6 +1017,9 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             if (AddHeader(body, "variants", "Варианты планировки"))
                 AddVariantsSection(body, ui);
+
+            if (AddHeader(body, "layers", "Слои и группы"))
+                AddLayersSection(body, ui);
 
             if (AddHeader(body, "measure", "Измерение и размеры комнаты"))
                 AddMeasureSection(body);
@@ -1400,6 +1424,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             Project p = _projects.Current;
             if (p.Rooms.Count == 0) return;
+            string locked = LockReason(p.Rooms[0].Id);
+            if (locked != null) { _status = "Нельзя выбрать пол: " + locked; return; }
             _selection.SelectRoomPart(p.Rooms[0].Id, EditorSelection.PartFloor);
             _status = "Выбран пол.";
         }
@@ -1408,6 +1434,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             Project p = _projects.Current;
             if (p.Rooms.Count == 0) return;
+            string locked = LockReason(p.Rooms[0].Id);
+            if (locked != null) { _status = "Нельзя выбрать потолок: " + locked; return; }
             _selection.SelectRoomPart(p.Rooms[0].Id, EditorSelection.PartCeiling);
             _status = "Выбран потолок.";
         }

@@ -99,6 +99,20 @@ namespace XrInterior.ProjectData
         public ElementState State { get; set; } = ElementState.Proposed;
     }
 
+    /// <summary>
+    /// Состояние слоя (B-13, FR-108): скрыт ли он и заблокирован ли для выбора. В файл пишутся только слои,
+    /// у которых состояние отличается от обычного (виден и не заблокирован).
+    /// </summary>
+    public class LayerState : ExtensibleEntity
+    {
+        /// <summary>Id слоя: LayerIds.Architecture, LayerIds.Furniture и т. п.</summary>
+        public string Id { get; set; }
+        /// <summary>false - элементы слоя не показываются и не выбираются.</summary>
+        public bool Visible { get; set; } = true;
+        /// <summary>true - элементы слоя видны, но их нельзя выбрать и изменить.</summary>
+        public bool Locked { get; set; }
+    }
+
     /// <summary>Замена материала отдельного элемента (FR-107).</summary>
     public class MaterialOverride : ExtensibleEntity
     {

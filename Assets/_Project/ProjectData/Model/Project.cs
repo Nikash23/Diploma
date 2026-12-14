@@ -45,6 +45,14 @@ namespace XrInterior.ProjectData
             return InactiveObjects != null && InactiveObjects.Count > 0;
         }
 
+        /// <summary>Скрытые и заблокированные слои (B-13, FR-108). Пустой список в JSON не пишется.</summary>
+        public List<LayerState> Layers { get; set; } = new List<LayerState>();
+
+        public bool ShouldSerializeLayers()
+        {
+            return Layers != null && Layers.Count > 0;
+        }
+
         public List<Alignment> Alignments { get; set; } = new List<Alignment>();
         public List<SpaceSnapshot> SpaceSnapshots { get; set; } = new List<SpaceSnapshot>();
         public List<ComparisonResult> ComparisonResults { get; set; } = new List<ComparisonResult>();

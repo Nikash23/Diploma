@@ -5,6 +5,8 @@
 // постановку XR-рига в комнату и точку, возле которой появляются новые предметы.
 // B-14: в режиме измерения нажатие триггера на любом элементе ставит точку измерения в месте попадания луча
 // (вместо выбора); предметы и перегородки при этом не двигаются.
+// B-13: элементы заблокированного слоя лучом не выбираются и не двигаются (точку измерения на них поставить можно);
+// предмет группы при переносе лучом тянет за собой всю группу.
 // Управления с клавиатуры и кнопок контроллеров здесь нет: все действия - в меню ProjectPreview.
 // Кнопки Touch-контроллеров добавим, когда будет гарнитура.
 // Все изменения проекта выполняют EditorTools и команды (undo/redo): здесь правил нет.
@@ -42,6 +44,7 @@ namespace XrInterior.EditorXR
         private float _nextIgnore;
         private int _lastControllers = -1;
         private readonly HashSet<string> _measureGrabs = new HashSet<string>();   // элементы, «схваченные» в режиме измерения
+        private readonly Dictionary<string, Transform> _objectRoots = new Dictionary<string, Transform>();   // id предмета -> его корень в сцене
 
         // ---------- запуск ----------
 
@@ -189,6 +192,20 @@ namespace XrInterior.EditorXR
         {
             string id = o.Id;
             Transform visual = root.transform;
+            _objectRoots[id] = visual;
+
+            // Заблокированный слой (B-13): предмет не берётся в руку, луч только ставит точку измерения.
+            if (!_preview.IsEditable(id))
+            {
+                XRSimpleInteractable locked = root.AddComponent<XRSimpleInteractable>();
+                locked.selectEntered.AddListener(args =>
+                {
+                    if (TryMeasure(args)) return;
+                    _preview.Status = "Предмет нельзя выбрать: " + _preview.LockReason(id);
+                });
+                return;
+            }
+
             XRGrabInteractable grab = MakeGrabbable(root);
             grab.selectEntered.AddListener(args => OnGrabbed(id, "Предмет", args));
             grab.selectExited.AddListener(args => OnReleased(id, visual, false));
@@ -201,14 +218,17 @@ namespace XrInterior.EditorXR
             MakeWallRayVisible(root);   // до добавления интерактивного компонента: он собирает коллайдеры при создании
 
             // Основную стену комнаты можно только выбрать (и покрасить), добавленную перегородку ещё и переносить.
-            if (WallPlacement.IsRoomBoundaryWall(_preview.Projects.Current, w))
+            // Стену заблокированного слоя (B-13) не берём в руку, выбрать её тоже нельзя.
+            bool editable = _preview.IsEditable(id);
+            if (WallPlacement.IsRoomBoundaryWall(_preview.Projects.Current, w) || !editable)
             {
                 XRSimpleInteractable pick = root.AddComponent<XRSimpleInteractable>();
                 RegisterTriggerColliders(pick, root);
-                pick.hoverEntered.AddListener(args => LogRay("луч навёлся на основную стену " + id));
+                pick.hoverEntered.AddListener(args => LogRay("луч навёлся на стену " + id));
                 pick.selectEntered.AddListener(args =>
                 {
                     if (TryMeasure(args)) return;
+                    if (!_preview.IsEditable(id)) { _preview.Status = "Стену нельзя выбрать: " + _preview.LockReason(id); return; }
                     LogRay("основная стена " + id + " выбрана лучом");
                     _preview.Selection.Select(id);
                     _preview.Status = "Выбрана основная стена.";
@@ -248,6 +268,11 @@ namespace XrInterior.EditorXR
             pick.selectEntered.AddListener(args =>
             {
                 if (TryMeasure(args)) return;
+                if (!_preview.IsEditable(roomId))
+                {
+                    _preview.Status = (isCeiling ? "Потолок" : "Пол") + " нельзя выбрать: " + _preview.LockReason(roomId);
+                    return;
+                }
                 LogRay(what + " выбран лучом");
                 _preview.Selection.SelectRoomPart(roomId, part);
                 _preview.Status = isCeiling ? "Выбран потолок." : "Выбран пол.";
@@ -327,6 +352,25 @@ namespace XrInterior.EditorXR
             }
             _preview.Selection.Select(id);
             _preview.Status = "Выбрано: " + what + ".";
+            if (what == "Предмет") CarryGroup(id);
+        }
+
+        // Предмет группы (B-13): на время переноса остальные предметы группы цепляем к нему, чтобы они ехали вместе.
+        // После отпускания сцена всё равно перерисовывается по проекту, так что эти связи живут только до перерисовки.
+        private void CarryGroup(string id)
+        {
+            Project p = _preview.Projects.Current;
+            Transform held;
+            if (p == null || !_objectRoots.TryGetValue(id, out held) || held == null) return;
+            List<string> members = GroupRules.MemberIds(p, id);
+            if (members.Count < GroupRules.MinMembers) return;
+            foreach (string other in members)
+            {
+                Transform t;
+                if (other == id || !_objectRoots.TryGetValue(other, out t) || t == null) continue;
+                t.SetParent(held, true);
+            }
+            _preview.Status = "Выбрана группа (предметов: " + members.Count + ").";
         }
 
         private void OnReleased(string id, Transform visual, bool isWall)

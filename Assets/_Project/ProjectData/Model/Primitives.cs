@@ -64,5 +64,18 @@ namespace XrInterior.ProjectData
         public const string Annotations = "annotations";
 
         public static readonly string[] All = { Architecture, Furniture, Lighting, Annotations };
+
+        /// <summary>Название слоя для интерфейса. Неизвестный слой показывается своим id.</summary>
+        public static string NameOf(string layerId)
+        {
+            switch (layerId)
+            {
+                case Architecture: return "Архитектура";
+                case Furniture: return "Мебель";
+                case Lighting: return "Освещение";
+                case Annotations: return "Пометки";
+                default: return layerId ?? "?";
+            }
+        }
     }
 }
