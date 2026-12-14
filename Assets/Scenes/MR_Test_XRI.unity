@@ -465,6 +465,118 @@ Transform:
   - {fileID: 1344879014}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &663276941
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 663276944}
+  - component: {fileID: 663276943}
+  - component: {fileID: 663276942}
+  - component: {fileID: 663276945}
+  - component: {fileID: 663276946}
+  m_Layer: 0
+  m_Name: PerfSystem
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &663276942
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 663276941}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 978074ea9586ee94d8fc86b7b3bac6cd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PerfStepMarks
+  transfer: {fileID: 2074094864}
+  mode: {fileID: 1162106888}
+--- !u!114 &663276943
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 663276941}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a6c828b3ae3df0545942fce4af848f8f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::FrameTimeLogger
+  questHz: 72
+  pcHz: 60
+  showOverlay: 1
+  overlayOffset: {x: 0, y: -0.18, z: 0.7}
+--- !u!4 &663276944
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 663276941}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 2.42412, y: -0, z: 3.27641}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &663276945
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 663276941}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d688dad11e185d1419abb7b728cbb8d7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::QualityManager
+  high:
+    renderScale: 1
+    msaa: 4
+    shadowDistance: 20
+    foveation: 1
+  medium:
+    renderScale: 0.85
+    msaa: 2
+    shadowDistance: 0
+    foveation: 2
+  low:
+    renderScale: 0.7
+    msaa: 1
+    shadowDistance: 0
+    foveation: 3
+  auto: 1
+  downAfterSeconds: 3
+  upAfterSeconds: 10
+  upThreshold: 0.8
+--- !u!114 &663276946
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 663276941}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0a08460a995b8e442821e299b7e09f52, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TrackingMonitor
+  lostAfterSeconds: 0.3
+  recoverAfterSeconds: 1
+  startupGrace: 3
+  pauseTime: 1
 --- !u!1 &834061583
 GameObject:
   m_ObjectHideFlags: 0
@@ -2022,6 +2134,7 @@ MonoBehaviour:
   autoSpaceSetup: 1
   scanTimeout: 180
   manualWhenNoScan: 1
+  permissionTimeout: 15
   preferAnchor: 1
   anchorWaitSeconds: 60
   outlineFromProject: 1
@@ -2065,3 +2178,4 @@ SceneRoots:
   - {fileID: 2002197509}
   - {fileID: 2049912651}
   - {fileID: 2074094865}
+  - {fileID: 663276944}
