@@ -24,6 +24,7 @@ public class PerfStepMarks : MonoBehaviour
     void OnProgress(TransferProgress p)
     {
         string s = p.Stage.ToString();
+        TrackingMonitor.Suppressed = s == "LoadingScan";
         if (s == lastStage) return;   // обратный отсчёт шлёт много событий
         lastStage = s;
         FrameTimeLogger.Mark("transfer " + s);

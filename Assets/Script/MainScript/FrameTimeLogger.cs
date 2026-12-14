@@ -15,6 +15,8 @@ public class FrameTimeLogger : MonoBehaviour
     [Header("Бюджет кадра")]
     public float questHz = 72f;
     public float pcHz = 60f;
+    [Tooltip("Кадр считается пропущенным, если длиннее бюджета в столько раз")]
+    public float missFactor = 1.5f;
 
     [Header("Счётчик на экране")]
     public bool showOverlay = true;
@@ -22,8 +24,9 @@ public class FrameTimeLogger : MonoBehaviour
 
     public float BudgetMs { get; private set; }
     public float AvgFrameMs { get; private set; }
-    public float P95FrameMs { get; private set; }
-    public float P95WorkMs { get; private set; }  // max(CPU, GPU), для уровней качества
+    public float P95FrameMs { get; private set; }   // интервал между кадрами, главный показатель
+    public float MissedPct { get; private set; }    // доля пропущенных кадров, %
+    public float P95WorkMs { get; private set; }    // p95 времени CPU, только для справки
 
     readonly Queue<float> frameWin = new Queue<float>();
     readonly Queue<float> workWin = new Queue<float>();
@@ -49,7 +52,7 @@ public class FrameTimeLogger : MonoBehaviour
         string file = "perf_" + System.DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv";
         string path = Path.Combine(Application.persistentDataPath, file);
         writer = new StreamWriter(path, false, new UTF8Encoding(false));
-        writer.WriteLine("time_s,frame,frame_ms,cpu_ms,gpu_ms,budget_ms,quality,step,battery");
+        writer.WriteLine("time_s,frame,frame_ms,cpu_ms,main_ms,render_ms,wait_ms,gpu_ms,budget_ms,quality,step,battery");
         Debug.Log("[Perf] CSV: " + path);
         startTime = Time.realtimeSinceStartup;
     }
@@ -64,17 +67,19 @@ public class FrameTimeLogger : MonoBehaviour
         float ms = Time.unscaledDeltaTime * 1000f;
         frame++;
 
-        float cpu = 0f, gpu = 0f;
+        float cpu = 0f, main = 0f, render = 0f, wait = 0f, gpu = 0f;
         FrameTimingManager.CaptureFrameTimings();
         if (FrameTimingManager.GetLatestTimings(1, timings) > 0)
         {
             cpu = (float)timings[0].cpuFrameTime;
+            main = (float)timings[0].cpuMainThreadFrameTime;
+            render = (float)timings[0].cpuRenderThreadFrameTime;
+            wait = (float)timings[0].cpuMainThreadPresentWaitTime;
             gpu = (float)timings[0].gpuFrameTime;
         }
-        float work = (cpu > 0f || gpu > 0f) ? Mathf.Max(cpu, gpu) : ms;
 
         Push(frameWin, ms);
-        Push(workWin, work);
+        Push(workWin, cpu > 0f ? cpu : ms);
 
         statTimer += Time.unscaledDeltaTime;
         if (statTimer >= 0.5f)
@@ -83,12 +88,13 @@ public class FrameTimeLogger : MonoBehaviour
             AvgFrameMs = Average(frameWin);
             P95FrameMs = P95(frameWin);
             P95WorkMs = P95(workWin);
-            UpdateOverlay(cpu, gpu);
+            MissedPct = Missed(frameWin);
+            UpdateOverlay(main, render, gpu);
         }
 
         writer.WriteLine(string.Format(CultureInfo.InvariantCulture,
-            "{0:F3},{1},{2:F2},{3:F2},{4:F2},{5:F2},{6},{7},{8:F2}",
-            Time.realtimeSinceStartup - startTime, frame, ms, cpu, gpu,
+            "{0:F3},{1},{2:F2},{3:F2},{4:F2},{5:F2},{6:F2},{7:F2},{8:F2},{9},{10},{11:F2}",
+            Time.realtimeSinceStartup - startTime, frame, ms, cpu, main, render, wait, gpu,
             BudgetMs, QualityLabel, currentStep, SystemInfo.batteryLevel));
 
         flushTimer += Time.unscaledDeltaTime;
@@ -117,6 +123,14 @@ public class FrameTimeLogger : MonoBehaviour
         return tmp[Mathf.FloorToInt(0.95f * (tmp.Count - 1))];
     }
 
+    float Missed(Queue<float> q)
+    {
+        if (q.Count == 0) return 0f;
+        int n = 0;
+        foreach (var v in q) if (v > BudgetMs * missFactor) n++;
+        return 100f * n / q.Count;
+    }
+
     void CreateOverlay()
     {
         var cam = Camera.main;
@@ -130,13 +144,14 @@ public class FrameTimeLogger : MonoBehaviour
         overlay.rectTransform.sizeDelta = new Vector2(0.6f, 0.2f);
     }
 
-    void UpdateOverlay(float cpu, float gpu)
+    void UpdateOverlay(float main, float render, float gpu)
     {
         if (overlay == null) return;
-        overlay.color = P95WorkMs > BudgetMs ? Color.red : Color.green;
+        bool bad = P95FrameMs > BudgetMs * 1.2f || MissedPct > 5f;
+        overlay.color = bad ? Color.red : Color.green;
         overlay.text = string.Format(CultureInfo.InvariantCulture,
-            "Frame {0:F1} ms  p95 {1:F1} / {2:F1}\nCPU {3:F1}  GPU {4:F1}  Q: {5}\n{6}",
-            AvgFrameMs, P95WorkMs, BudgetMs, cpu, gpu, QualityLabel, currentStep);
+            "Frame {0:F1} ms  p95 {1:F1} / {2:F1}  miss {3:F1}%\nMain {4:F1}  Render {5:F1}  Q: {6}\n{7}",
+            AvgFrameMs, P95FrameMs, BudgetMs, MissedPct, main, render, QualityLabel, currentStep);
     }
 
     void OnApplicationPause(bool paused) { if (paused) writer?.Flush(); }

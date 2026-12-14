@@ -10,6 +10,8 @@ public class TrackingMonitor : MonoBehaviour
 {
     public static TrackingState Current { get; private set; } = TrackingState.Unknown;
     public static event Action<TrackingState> TrackingChanged;
+    // true, пока идёт загрузка скана / Space Setup: потерю трекинга не показываем
+    public static bool Suppressed;
 
     public float lostAfterSeconds = 0.3f;
     public float recoverAfterSeconds = 1f;
@@ -33,7 +35,7 @@ public class TrackingMonitor : MonoBehaviour
     {
         if (Time.realtimeSinceStartup < startupGrace) return;
 
-        bool ok = !simulated && IsHeadTracked();
+        bool ok = Suppressed || !Application.isFocused || (!simulated && IsHeadTracked());
         float dt = Time.unscaledDeltaTime;
         if (ok) { goodTime += dt; badTime = 0f; } else { badTime += dt; goodTime = 0f; }
 
