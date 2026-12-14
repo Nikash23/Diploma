@@ -16,7 +16,7 @@ using UnityEngine;
 
 namespace XrInterior.ProjectData.UnityIntegration
 {
-    public class ProjectPreview : MonoBehaviour
+    public partial class ProjectPreview : MonoBehaviour
     {
         public enum PreviewSource { NewTemplateRoom, ControlProject }
 
@@ -115,6 +115,28 @@ namespace XrInterior.ProjectData.UnityIntegration
         /// <summary>Откуда брать место для новых предметов (например, камера игрока). null - центр помещения.</summary>
         public Transform spawnAnchor;
 
+        [Header("Реальное окружение (FR-105, FR-207)")]
+        [Tooltip("true: нельзя поставить, переместить, повернуть или дублировать предмет внутрь реальной стены или крупного предмета. false: только предупреждение (красный цвет).")]
+        public bool blockOnReality = true;
+
+        private IRealityCollisionChecker _externalReality;
+
+        /// <summary>
+        /// Настоящая проверка реальной геометрии (сервис A через WorldRealityChecker). Задаётся снаружи, например
+        /// скриптом сцены MR. Пока задана, ApplyReality её не затирает, а имитация «реального стола» не используется.
+        /// </summary>
+        public IRealityCollisionChecker ExternalReality
+        {
+            get { return _externalReality; }
+            set { _externalReality = value; ApplyReality(); _dirty = true; }
+        }
+
+        /// <summary>Проверка, которой сейчас пользуются инструменты и подсветка: внешняя, имитация или никакой.</summary>
+        public IRealityCollisionChecker ActiveReality
+        {
+            get { return _externalReality ?? (_fakeReality ? (IRealityCollisionChecker)_reality : null); }
+        }
+
         /// <summary>Пока значение больше нуля, сцена не перестраивается (например, предмет в руке).</summary>
         public int RebuildHolds { get; set; }
 
@@ -176,13 +198,21 @@ namespace XrInterior.ProjectData.UnityIntegration
             return true;
         }
 
-        public void ApplyReality() { if (_tools != null) _tools.Reality = _fakeReality ? _reality : null; }
+        /// <summary>Передаёт инструментам текущую проверку реальности и включает запрет FR-207, если проверка есть.</summary>
+        public void ApplyReality()
+        {
+            if (_tools == null) return;
+            IRealityCollisionChecker reality = ActiveReality;
+            _tools.Reality = reality;
+            _tools.BlockOnReality = blockOnReality && reality != null;
+        }
 
         // ---------- запуск ----------
 
         private void Awake()
         {
             _selection.SelectionChanged += OnSelectionChanged;
+            _measure.Changed += OnMeasureChanged;
         }
 
         private void Start()
@@ -283,6 +313,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             }
 
             AttachCommands();
+            _measure.Clear();   // новая комната: старые измерения к ней не относятся
             _framed = false;
             PlaceFakeTable();
             Rebuild();
@@ -537,7 +568,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             {
                 Project proj = _projects.Current;
                 collides = CollisionService.CheckObject(proj, o, _catalog,
-                    _fakeReality ? _reality : null, FloorOf(proj)).HasCollisions;
+                    ActiveReality, FloorOf(proj)).HasCollisions;
             }
             Color baseColor = Color.HSVToRGB(hue, 0.55f, 0.9f);
             string objectMaterial = MaterialRules.GetMaterialId(_projects.Current, o.Id, MaterialSlots.Surface);
@@ -931,6 +962,8 @@ namespace XrInterior.ProjectData.UnityIntegration
                 top.Add(MenuBlock.Label("Вариант планировки: " + ui.ActiveVariantName + " (" + ui.Variants.Count + " всего)"));
             top.Add(MenuBlock.Label("Стен: " + ui.Walls + "   Предметов: " + ui.Objects + "   Команд в истории: " + ui.UndoCount));
             top.Add(MenuBlock.Status("» " + _status));
+            if (_measure.Active)
+                top.Add(MenuBlock.Status("Измерение: " + (_measure.Last != null ? _measure.Last.Describe() + ". " : "") + _measure.Hint()));
 
             // Цветовая полоса: пол и потолок (нажатие выбирает их) и выбранный элемент.
             if (ui.HasRoom)
@@ -963,6 +996,9 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             if (AddHeader(body, "variants", "Варианты планировки"))
                 AddVariantsSection(body, ui);
+
+            if (AddHeader(body, "measure", "Измерение и размеры комнаты"))
+                AddMeasureSection(body);
 
             if (AddHeader(body, "room", "Комната и потолок"))
                 AddRoomSection(body);
@@ -1447,6 +1483,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             _fakeReality = !_fakeReality;
             ApplyReality();
             _status = _fakeReality ? "«Реальный стол» показан." : "«Реальный стол» убран.";
+            if (_externalReality != null) _status += " Подключён настоящий сервис реальности, имитация не проверяется.";
             Rebuild();
         }
 

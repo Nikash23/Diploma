@@ -3,6 +3,8 @@
 // что зависит от XR Interaction Toolkit: хват предметов и добавленных стен лучом контроллера (выбор и перемещение),
 // выбор основных стен, пола и потолка лучом (их можно выбрать и покрасить, но не двигать),
 // постановку XR-рига в комнату и точку, возле которой появляются новые предметы.
+// B-14: в режиме измерения нажатие триггера на любом элементе ставит точку измерения в месте попадания луча
+// (вместо выбора); предметы и перегородки при этом не двигаются.
 // Управления с клавиатуры и кнопок контроллеров здесь нет: все действия - в меню ProjectPreview.
 // Кнопки Touch-контроллеров добавим, когда будет гарнитура.
 // Все изменения проекта выполняют EditorTools и команды (undo/redo): здесь правил нет.
@@ -13,6 +15,7 @@ using System.Reflection;
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using XrInterior.ProjectData;
 using XrInterior.ProjectData.UnityIntegration;
 
@@ -38,6 +41,7 @@ namespace XrInterior.EditorXR
         private readonly List<Collider> _wallColliders = new List<Collider>();
         private float _nextIgnore;
         private int _lastControllers = -1;
+        private readonly HashSet<string> _measureGrabs = new HashSet<string>();   // элементы, «схваченные» в режиме измерения
 
         // ---------- запуск ----------
 
@@ -186,7 +190,7 @@ namespace XrInterior.EditorXR
             string id = o.Id;
             Transform visual = root.transform;
             XRGrabInteractable grab = MakeGrabbable(root);
-            grab.selectEntered.AddListener(args => OnGrabbed(id, "Предмет"));
+            grab.selectEntered.AddListener(args => OnGrabbed(id, "Предмет", args));
             grab.selectExited.AddListener(args => OnReleased(id, visual, false));
         }
 
@@ -204,6 +208,7 @@ namespace XrInterior.EditorXR
                 pick.hoverEntered.AddListener(args => LogRay("луч навёлся на основную стену " + id));
                 pick.selectEntered.AddListener(args =>
                 {
+                    if (TryMeasure(args)) return;
                     LogRay("основная стена " + id + " выбрана лучом");
                     _preview.Selection.Select(id);
                     _preview.Status = "Выбрана основная стена.";
@@ -215,7 +220,7 @@ namespace XrInterior.EditorXR
             XRGrabInteractable grab = MakeGrabbable(root);
             RegisterTriggerColliders(grab, root);
             grab.hoverEntered.AddListener(args => LogRay("луч навёлся на перегородку " + id));
-            grab.selectEntered.AddListener(args => OnGrabbed(id, "Стена"));
+            grab.selectEntered.AddListener(args => OnGrabbed(id, "Стена", args));
             grab.selectExited.AddListener(args => OnReleased(id, visual, true));
         }
 
@@ -242,6 +247,7 @@ namespace XrInterior.EditorXR
             pick.hoverEntered.AddListener(args => LogRay("луч навёлся на " + what));
             pick.selectEntered.AddListener(args =>
             {
+                if (TryMeasure(args)) return;
                 LogRay(what + " выбран лучом");
                 _preview.Selection.SelectRoomPart(roomId, part);
                 _preview.Status = isCeiling ? "Выбран потолок." : "Выбран пол.";
@@ -253,9 +259,72 @@ namespace XrInterior.EditorXR
             if (logRayEvents) Debug.Log("XrEditorBridge: " + message + ".");
         }
 
-        private void OnGrabbed(string id, string what)
+        // Режим измерения: точка в месте попадания луча. true - точка поставлена или режим включён (выбирать элемент не нужно).
+        private bool TryMeasure(SelectEnterEventArgs args)
+        {
+            if (!_preview.Measure.Active) return false;
+            Vector3 point;
+            if (!TryGetHitPoint(args, out point))
+            {
+                _preview.Status = "Измерение: не удалось определить точку попадания луча. Наведите луч на пол, стену или предмет.";
+                return true;   // режим измерения включён: элемент всё равно не выбираем
+            }
+            LogRay("точка измерения " + point.ToString("F3"));
+            _preview.MeasureAt(point);
+            return true;
+        }
+
+        // Точка попадания луча. В XR-риге из Starter Assets стоит Near-Far Interactor, в других ригах - XR Ray Interactor.
+        private static bool TryGetHitPoint(SelectEnterEventArgs args, out Vector3 point)
+        {
+            point = Vector3.zero;
+            if (args == null || args.interactorObject == null) return false;
+
+            // 1. Обычный луч (XR Ray Interactor).
+            XRRayInteractor ray = args.interactorObject as XRRayInteractor;
+            RaycastHit hit;
+            if (ray != null && ray.TryGetCurrent3DRaycastHit(out hit)) { point = hit.point; return true; }
+
+            // 2. Near-Far Interactor (и любой луч-кривая): метод TryGetCurveEndPoint. Вызываем по имени, потому что
+            //    его сигнатура менялась между версиями XRI. Принимаем только настоящее попадание (ValidCastHit).
+            object interactor = args.interactorObject;
+            foreach (MethodInfo method in interactor.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (method.Name != "TryGetCurveEndPoint") continue;
+                ParameterInfo[] ps = method.GetParameters();
+                if (ps.Length == 0 || ps[0].ParameterType != typeof(Vector3).MakeByRefType()) continue;
+                var values = new object[ps.Length];
+                values[0] = Vector3.zero;
+                for (int i = 1; i < ps.Length; i++)
+                    values[i] = ps[i].HasDefaultValue ? ps[i].DefaultValue : (ps[i].ParameterType == typeof(bool) ? (object)false : null);
+                try
+                {
+                    object result = method.Invoke(interactor, values);
+                    bool ok = result is bool ? (bool)result : result != null && result.ToString() == "ValidCastHit";
+                    if (ok) { point = (Vector3)values[0]; return true; }
+                }
+                catch (Exception) { }
+                break;
+            }
+
+            // 3. Запасной путь: свой луч из контроллера вперёд (попадает и в стены, и в пол).
+            Transform origin = args.interactorObject.transform;
+            if (origin != null && Physics.Raycast(origin.position, origin.forward, out hit, 30f, ~0, QueryTriggerInteraction.Collide))
+            {
+                point = hit.point;
+                return true;
+            }
+            return false;
+        }
+
+        private void OnGrabbed(string id, string what, SelectEnterEventArgs args)
         {
             _preview.RebuildHolds++;   // пока элемент в руке, сцена не перерисовывается
+            if (TryMeasure(args))
+            {
+                _measureGrabs.Add(id);   // при отпускании не двигаем: элемент вернётся на место
+                return;
+            }
             _preview.Selection.Select(id);
             _preview.Status = "Выбрано: " + what + ".";
         }
@@ -264,6 +333,7 @@ namespace XrInterior.EditorXR
         {
             try
             {
+                if (_measureGrabs.Remove(id)) return;   // это была точка измерения, а не перенос
                 Project p = _preview.Projects.Current;
                 if (p == null || visual == null || _preview.Tools == null || _preview.ViewRoot == null) return;
 

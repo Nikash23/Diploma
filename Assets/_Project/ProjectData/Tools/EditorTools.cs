@@ -7,8 +7,10 @@
 //    и не меняет сторону стены сам по себе;
 //  - пересечения (со стенами, предметами и реальной геометрией) не мешают действию: они возвращаются как
 //    предупреждение, а предмет подсвечивается красным. Запрет подтверждения размещения в реальном объекте
-//    (FR-207) включается свойством BlockOnReality - им воспользуется шаг «Подтвердить»;
-//  - предмет при добавлении появляется ВСЕГДА (в свободном месте, а если его нет - в пересечении, красным);
+//    (FR-207) включается свойством BlockOnReality. Отдельного шага «Подтвердить» нет: подтверждение - это само
+//    действие (отпустить предмет, нажать кнопку), поэтому при BlockOnReality такие действия отклоняются;
+//  - предмет при добавлении появляется в свободном месте, а если его нет - в пересечении, красным.
+//    При BlockOnReality пересечение с реальным объектом не допускается: если места без него нет, добавление отклоняется;
 //  - предмет поворачивается шагом из SnapSettings (15°), стена - на 90°; предметы на стене не вращаются;
 //  - дубликат ставится рядом с оригиналом вдоль его локальной оси X.
 
@@ -128,13 +130,14 @@ namespace XrInterior.ProjectData
             candidates.Sort((a, b) => a.D.CompareTo(b.D));
 
             PlacementResult chosen = null;
-            PlacementResult firstValid = null;
+            PlacementResult firstValid = null;      // запасной вариант: первое место, где нет запрета FR-207
+            bool anyCandidate = candidates.Count > 0;
             int checkedCount = 0;
             foreach (Candidate2 c in candidates)
             {
-                if (firstValid == null) firstValid = c.Placement;
                 CollisionReport probe = CollisionService.Check(p, item, c.Placement, _catalog, Reality, floor);
                 if (!probe.HasCollisions) { chosen = c.Placement; break; }
+                if (firstValid == null && !(BlockOnReality && probe.HasBlocking)) firstValid = c.Placement;
                 if (++checkedCount >= 600) break;
             }
             if (chosen == null) chosen = firstValid;
@@ -142,7 +145,9 @@ namespace XrInterior.ProjectData
             if (chosen == null)
             {
                 if (item.Placement == PlacementRule.Wall)
-                    return ToolResult.Fail("Для «" + item.Name + "» нет подходящего места на стенах.");
+                    return ToolResult.Fail(anyCandidate && BlockOnReality
+                        ? "Нельзя поставить «" + item.Name + "»: на стенах нет места вне реальных объектов."
+                        : "Для «" + item.Name + "» нет подходящего места на стенах.");
 
                 // Предмет не помещается нигде «чисто»: ставим в центр помещения, он будет красным.
                 float y = item.Placement == PlacementRule.Ceiling ? room.Elevation + room.Height : room.Elevation;
@@ -157,6 +162,9 @@ namespace XrInterior.ProjectData
 
             // Пересечения считаем ДО добавления, иначе предмет «пересечётся» сам с собой.
             CollisionReport report = CollisionService.Check(p, item, chosen, _catalog, Reality, floor);
+            if (BlockOnReality && report.HasBlocking)
+                return ToolResult.Fail("Нельзя поставить «" + item.Name + "»: нет места вне реальных объектов ("
+                    + report.BlockingSummary + ").");
             PlacedObject created = PlacementService.CreateObject(item, chosen);
             string error = Exec(new AddObjectCommand(created, "Поставить: " + item.Name));
             if (error != null) return ToolResult.Fail("Не удалось поставить: " + error);

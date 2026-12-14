@@ -100,5 +100,41 @@ namespace XrInterior.ProjectData.Tests
             Assert.IsEmpty(errors, string.Join("\n", errors));
             StringAssert.Contains("\"source\": \"scan\"", ProjectSerializer.ToJson(p));
         }
+
+        [Test]
+        public void SnapshotAlignment_FromDeveloperA_IsReadAndKeptOnSave()
+        {
+            Project p = ProjectFactory.Create("Тест", ProjectSource.Scan);
+            p.SpaceSnapshots.Add(new SpaceSnapshot { Id = "snap1", Quality = 80 });
+            JObject json = JObject.Parse(ProjectSerializer.ToJson(p));
+
+            // Так снимок пишет A: ключ "alignment" и свои поля "чем совмещено" и "когда".
+            json["spaceSnapshots"][0]["alignment"] = JObject.Parse(
+                "{ \"anchorId\": \"a-42\", \"offset\": { \"x\": 1.5, \"y\": 0, \"z\": -2 }, \"rotationY\": 90," +
+                "  \"quality\": 75, \"method\": \"anchor\", \"alignedAt\": \"2026-12-09T08:00:00Z\" }");
+
+            Project loaded = ProjectSerializer.FromJson(json.ToString());
+            Alignment a = loaded.SpaceSnapshots[0].Alignment;
+            Assert.IsNotNull(a);
+            Assert.AreEqual("a-42", a.AnchorId);
+            Assert.AreEqual(1.5f, a.Offset.X, 0.0001f);
+            Assert.AreEqual(90f, a.RotationY, 0.0001f);
+            Assert.AreEqual(75, a.Quality);
+
+            JObject saved = JObject.Parse(ProjectSerializer.ToJson(loaded));
+            Assert.AreEqual("anchor", (string)saved["spaceSnapshots"][0]["alignment"]["method"]);
+            Assert.AreEqual("a-42", (string)saved["spaceSnapshots"][0]["alignment"]["anchorId"]);
+        }
+
+        [Test]
+        public void SnapshotWithoutAlignment_StillLoads()
+        {
+            Project p = ProjectFactory.Create("Тест", ProjectSource.Scan);
+            p.SpaceSnapshots.Add(new SpaceSnapshot { Id = "snap1" });
+
+            Project loaded = ProjectSerializer.FromJson(ProjectSerializer.ToJson(p));
+
+            Assert.IsNull(loaded.SpaceSnapshots[0].Alignment);
+        }
     }
 }

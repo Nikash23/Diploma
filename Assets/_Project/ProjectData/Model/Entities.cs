@@ -174,6 +174,12 @@ namespace XrInterior.ProjectData
         /// <summary>Высота помещения от пола до потолка, метры. 0 - неизвестна.</summary>
         public float RoomHeight { get; set; } = 0f;
         public int Quality { get; set; } = 0;
+        /// <summary>
+        /// Привязка, с которой сделан этот снимок (JSON "alignment"). Пишет разработчик A при переносе:
+        /// anchorId, offset, rotationY, quality; его дополнительные поля (чем совмещено, когда) сохраняются
+        /// в Alignment.UnknownFields. null - привязки нет (например, ручная калибровка без скана).
+        /// </summary>
+        public Alignment Alignment { get; set; }
     }
 
     /// <summary>Результат сравнения одного элемента с реальностью (FR-210, FR-216).</summary>
