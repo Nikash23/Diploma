@@ -1,5 +1,6 @@
 // Мост между сервисом проектов и Unity: создаёт ProjectService, хранит файлы проектов
 // в папке приложения и сохраняет проект при паузе и выходе (FR-003).
+// B-05: папка обмена с другим устройством (Quest <-> Android) и экспорт/импорт в неё.
 // Добавляется на пустой объект сцены. Сейчас в общую сцену НЕ добавляем - подключим на интеграции.
 
 using System.IO;
@@ -26,6 +27,34 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             string root = Path.Combine(Application.persistentDataPath, "Projects");
             Service = new ProjectService(new ProjectStorage(root));
+        }
+
+        /// <summary>
+        /// Папка обмена с другими устройствами (B-05): папка Exchange внутри persistentDataPath. На Quest и Android это
+        /// Android/data/(имя пакета)/files/Exchange - её видно по USB с компьютера, туда кладут файлы с другого устройства.
+        /// </summary>
+        public string ExchangeFolder
+        {
+            get { return Path.Combine(Application.persistentDataPath, "Exchange"); }
+        }
+
+        /// <summary>Экспортирует открытый проект в папку обмена. Возвращает путь к файлу или null, если проекта нет.</summary>
+        public string ExportCurrent()
+        {
+            if (Service == null || Service.Current == null) return null;
+            return Service.ExportToFolder(Service.Current.Id, ExchangeFolder);
+        }
+
+        /// <summary>Файлы проектов в папке обмена, новые сверху.</summary>
+        public System.Collections.Generic.List<ExchangeFileInfo> ListExchange()
+        {
+            return ProjectExchange.ListFolder(ExchangeFolder);
+        }
+
+        /// <summary>Импортирует файл (обычно из ListExchange). По умолчанию заменяет проект, только если файл новее.</summary>
+        public ImportResult Import(string path, ImportMode mode = ImportMode.UpdateIfNewer)
+        {
+            return Service.Import(path, mode);
         }
 
         private void OnApplicationPause(bool paused)

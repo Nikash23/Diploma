@@ -7,7 +7,7 @@ using System.IO;
 
 namespace XrInterior.ProjectData
 {
-    public sealed class ProjectService : IProjectService
+    public sealed partial class ProjectService : IProjectService
     {
         private readonly ProjectStorage _storage;
         private bool _dirty;

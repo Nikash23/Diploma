@@ -720,7 +720,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private readonly List<CategoryUi> _categories = new List<CategoryUi>();
         private int _categoryIndex;
         private bool _wallsAll;
-        private readonly HashSet<string> _closed = new HashSet<string> { "room", "reality" };
+        private readonly HashSet<string> _closed = new HashSet<string> { "room", "reality", "exchange" };
         private Vector2 _scroll;
         private GUIStyle _label, _statusLabel, _button, _rowButton, _header, _swatchDark, _swatchLight, _toggle;
 
@@ -1039,6 +1039,9 @@ namespace XrInterior.ProjectData.UnityIntegration
                 body.Add(MenuBlock.Button("Повторить" + (ui.CanRedo ? ": " + ui.RedoName : ""), RedoAction, ui.CanRedo));
                 body.Add(MenuBlock.Button("Сохранить и открыть заново", ReopenFromDisk));
             }
+
+            if (AddHeader(body, "exchange", "Обмен с телефоном (Android)"))
+                AddExchangeSection(body);
 
             return menu;
         }
