@@ -3,8 +3,13 @@
 // и, если в сцене его нет, EventSystem с XR UI Input Module.
 // Содержимое берётся из ProjectPreview.Menu (список блоков), нажатия уходят в ProjectPreview.MenuInvoke, поэтому
 // кнопки в VR и на экране всегда одинаковы, а правил здесь нет.
-// Панель висит перед пользователем чуть ниже уровня глаз и плавно переезжает, когда он поворачивается (как системное меню Quest).
-// Это тестовый интерфейс: готовое оформление сделает роль C.
+// Где панель:
+//  - «в воздухе» (по умолчанию): стоит на месте и за головой НЕ ездит, чтобы не загораживать комнату. Кнопка «Ко мне»
+//    в шапке, левая кнопка ≡ на контроллере или клавиша M (в симуляторе) ставят её перед пользователем; повторное
+//    нажатие, когда панель и так перед глазами, прячет её;
+//  - «на руке»: панель уменьшается и крепится над левым контроллером, нажимать - лучом правого;
+//  - режим «за головой» (прежнее поведение) остался галочкой followHead в инспекторе.
+// Меню разбито на вкладки (их строит ProjectPreview); при смене вкладки список прокручивается к началу.
 
 using System;
 using System.Collections.Generic;
@@ -37,6 +42,16 @@ namespace XrInterior.EditorXR
         public float followAngle = 40f;
         [Tooltip("Скорость, с которой панель догоняет пользователя")]
         public float followSpeed = 4f;
+        [Tooltip("Панель ездит за головой (как раньше). Выключено: панель стоит на месте, пока её не позовут")]
+        public bool followHead = false;
+
+        [Header("Панель на руке")]
+        [Tooltip("Левый контроллер. Если пусто, ищется объект с именем вроде «Left Controller»")]
+        public Transform leftHand;
+        [Tooltip("Во сколько раз панель на руке меньше, чем в воздухе")]
+        public float wristScale = 0.5f;
+        [Tooltip("Насколько панель на руке выше контроллера, м")]
+        public float wristLift = 0.12f;
 
         [Header("Диагностика")]
         [Tooltip("Писать в Console каждое нажатие кнопки панели (пока проверяем VR-интерфейс без гарнитуры)")]
@@ -67,6 +82,12 @@ namespace XrInterior.EditorXR
         private bool _placed;
         private bool _following;
         private Vector3 _flat = Vector3.forward;
+        private bool _onWrist;
+        private bool _hidden;
+        private string _builtPage;
+        private Text _wristLabel;
+        private InputAction _summon;
+        private InputAction _leftGrip;
         private int _pressed;
         private float _lastDown;
         private bool _deferLogged;
@@ -103,6 +124,21 @@ namespace XrInterior.EditorXR
 
             BuildShell();
             _built = true;
+
+            // Позвать или спрятать панель: левая ≡ на контроллере, M на клавиатуре (симулятор).
+            // ≡ вместе с левым grip занято отладкой A, поэтому при зажатом grip панель не реагирует.
+            _summon = new InputAction("Позвать меню", InputActionType.Button);
+            _summon.AddBinding("<XRController>{LeftHand}/menuButton");
+            _summon.AddBinding("<Keyboard>/m");
+            _summon.Enable();
+            _leftGrip = new InputAction("Левый grip", InputActionType.Button, "<XRController>{LeftHand}/gripPressed");
+            _leftGrip.Enable();
+        }
+
+        private void OnDestroy()
+        {
+            if (_summon != null) _summon.Dispose();
+            if (_leftGrip != null) _leftGrip.Dispose();
         }
 
         // Лучи контроллеров нажимают кнопки только через XR UI Input Module на EventSystem.
@@ -191,14 +227,17 @@ namespace XrInterior.EditorXR
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
 
-            Text title = MakeText(bar, "Меню", 32, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            Text title = MakeText(bar, "Меню", 30, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
             LayoutElement titleSize = title.gameObject.AddComponent<LayoutElement>();
             titleSize.flexibleWidth = 1f;
-            titleSize.minWidth = 80f;
+            titleSize.minWidth = 70f;
 
-            MakeButton(bar, "Вверх", ButtonColor, Color.white, () => ScrollBy(-320f), true, 64f, 110f, TextAnchor.MiddleCenter);
-            MakeButton(bar, "Вниз", ButtonColor, Color.white, () => ScrollBy(320f), true, 64f, 110f, TextAnchor.MiddleCenter);
-            Button collapse = MakeButton(bar, "Свернуть", ButtonColor, Color.white, ToggleCollapsed, true, 64f, 170f, TextAnchor.MiddleCenter);
+            MakeButton(bar, "▲", ButtonColor, Color.white, () => ScrollBy(-320f), true, 64f, 64f, TextAnchor.MiddleCenter);
+            MakeButton(bar, "▼", ButtonColor, Color.white, () => ScrollBy(320f), true, 64f, 64f, TextAnchor.MiddleCenter);
+            MakeButton(bar, "Ко мне", ButtonColor, Color.white, BringToUser, true, 64f, 112f, TextAnchor.MiddleCenter);
+            Button wrist = MakeButton(bar, "На руку", ButtonColor, Color.white, ToggleWrist, true, 64f, 120f, TextAnchor.MiddleCenter);
+            _wristLabel = wrist.GetComponentInChildren<Text>();
+            Button collapse = MakeButton(bar, "Свернуть", ButtonColor, Color.white, ToggleCollapsed, true, 64f, 140f, TextAnchor.MiddleCenter);
             _collapseLabel = collapse.GetComponentInChildren<Text>();
         }
 
@@ -261,6 +300,8 @@ namespace XrInterior.EditorXR
         private void Update()
         {
             if (!_built || preview == null) return;
+            if (_summon != null && _summon.WasPressedThisFrame() && (_leftGrip == null || !_leftGrip.IsPressed())) Summon();
+            if (_hidden) return;
             HandleMouse();
             if (_builtVersion != preview.MenuVersion)
             {
@@ -376,6 +417,11 @@ namespace XrInterior.EditorXR
             BuildBlocks(_topBox, menu.Top);
             BuildBlocks(_content, menu.Body);
             LayoutRebuilder.ForceRebuildLayoutImmediate(_root);
+            if (menu.Page != _builtPage)
+            {
+                _builtPage = menu.Page;
+                if (_scroll != null) _scroll.verticalNormalizedPosition = 1f;   // новая вкладка - с начала
+            }
         }
 
         private static void Clear(RectTransform parent)
@@ -631,7 +677,7 @@ namespace XrInterior.EditorXR
 
         private void LateUpdate()
         {
-            if (!_built) return;
+            if (!_built || _hidden) return;
             Camera cam = GetHead();
             if (cam == null) return;
             if (_canvas.worldCamera != cam) _canvas.worldCamera = cam;
@@ -641,23 +687,26 @@ namespace XrInterior.EditorXR
             flat.y = 0f;
             if (flat.sqrMagnitude > 0.0001f) _flat = flat.normalized;   // если смотрят строго вверх или вниз, берём прежнее направление
 
-            Vector3 targetPosition = TargetPosition(eyes);
-            Quaternion targetRotation = Quaternion.LookRotation(_flat, Vector3.up);
-
-            Vector3 away = transform.position - eyes.position;
-            away.y = 0f;
-            float far = (transform.position - targetPosition).magnitude;
-
-            // В первый раз, а также после телепорта риг-а в комнату (расстояние в несколько метров), ставим панель сразу.
-            if (!_placed || far > 4f)
+            if (_onWrist)
             {
-                transform.position = targetPosition;
-                transform.rotation = targetRotation;
-                _placed = true;
-                _following = false;
+                FollowWrist(eyes);
                 return;
             }
 
+            Vector3 targetPosition = TargetPosition(eyes);
+            Quaternion targetRotation = Quaternion.LookRotation(_flat, Vector3.up);
+            float far = (transform.position - targetPosition).magnitude;
+
+            // В первый раз, а также если пользователь оказался далеко от панели (телепорт в комнату), ставим её перед ним.
+            if (!_placed || far > 6f)
+            {
+                PlaceInFront(eyes);
+                return;
+            }
+            if (!followHead) return;   // панель стоит, где её поставили
+
+            Vector3 away = transform.position - eyes.position;
+            away.y = 0f;
             float angle = away.sqrMagnitude < 0.0001f ? 180f : Vector3.Angle(_flat, away);
             if (!_following && (angle > followAngle || Mathf.Abs(away.magnitude - distance) > 0.5f)) _following = true;
 
@@ -668,6 +717,98 @@ namespace XrInterior.EditorXR
                 transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, t);
                 if (far < 0.08f) _following = false;
             }
+        }
+
+        private void PlaceInFront(Transform eyes)
+        {
+            transform.position = TargetPosition(eyes);
+            transform.rotation = Quaternion.LookRotation(_flat, Vector3.up);
+            _placed = true;
+            _following = false;
+        }
+
+        // «Ко мне»: панель встаёт перед пользователем (с руки тоже снимается).
+        private void BringToUser()
+        {
+            Camera cam = GetHead();
+            if (cam == null) return;
+            if (_onWrist) SetWrist(false);
+            Vector3 flat = cam.transform.forward;
+            flat.y = 0f;
+            if (flat.sqrMagnitude > 0.0001f) _flat = flat.normalized;
+            PlaceInFront(cam.transform);
+        }
+
+        // Кнопка ≡ / M: показать панель перед собой; если она и так видна прямо перед глазами - спрятать.
+        private void Summon()
+        {
+            Camera cam = GetHead();
+            if (_hidden)
+            {
+                SetHidden(false);
+                if (!_onWrist) BringToUser();
+                return;
+            }
+            if (cam != null && !_onWrist)
+            {
+                Vector3 toPanel = transform.position - cam.transform.position;
+                bool inFront = toPanel.magnitude < distance + 0.6f && Vector3.Angle(cam.transform.forward, toPanel) < 35f;
+                if (!inFront) { BringToUser(); return; }
+            }
+            SetHidden(true);
+        }
+
+        private void SetHidden(bool hidden)
+        {
+            _hidden = hidden;
+            _canvas.enabled = !hidden;
+            var raycaster = GetComponent<TrackedDeviceGraphicRaycaster>();
+            if (raycaster != null) raycaster.enabled = !hidden;
+        }
+
+        private void ToggleWrist()
+        {
+            SetWrist(!_onWrist);
+        }
+
+        private void SetWrist(bool on)
+        {
+            if (on && FindLeftHand() == null)
+            {
+                preview.Status = "Левый контроллер не найден, панель осталась в воздухе.";
+                return;
+            }
+            _onWrist = on;
+            _root.localScale = Vector3.one * pixelsToMeters * (on ? wristScale : 1f);
+            if (_wristLabel != null) _wristLabel.text = on ? "В воздух" : "На руку";
+            if (!on) BringToUser();
+        }
+
+        // Панель над левым контроллером, повёрнута к глазам.
+        private void FollowWrist(Transform eyes)
+        {
+            Transform hand = FindLeftHand();
+            if (hand == null) { SetWrist(false); return; }
+            float height = (_collapsed ? 92f : panelSize.y) * pixelsToMeters * wristScale;
+            Vector3 position = hand.position + Vector3.up * (wristLift + height);   // pivot панели - верхний край
+            Vector3 look = position - eyes.position;
+            look.y = 0f;
+            if (look.sqrMagnitude < 0.0001f) look = _flat;
+            transform.position = position;
+            transform.rotation = Quaternion.LookRotation(look.normalized, Vector3.up);
+        }
+
+        private Transform FindLeftHand()
+        {
+            if (leftHand != null) return leftHand;
+            string[] names = { "Left Controller", "LeftHand Controller", "Left Hand Controller", "LeftHand", "Left Hand",
+                "LeftControllerAnchor", "LeftHandAnchor" };
+            foreach (string n in names)
+            {
+                GameObject go = GameObject.Find(n);
+                if (go != null && go.activeInHierarchy) { leftHand = go.transform; return leftHand; }
+            }
+            return null;
         }
 
         private Vector3 TargetPosition(Transform eyes)

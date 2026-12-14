@@ -1,0 +1,19 @@
+{
+    "name": "XrInterior.ContentImport.Editor",
+    "rootNamespace": "XrInterior.ContentImport",
+    "references": [
+        "XrInterior.ProjectData",
+        "XrInterior.ProjectData.UnityIntegration"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
