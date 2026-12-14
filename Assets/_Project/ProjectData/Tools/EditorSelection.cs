@@ -2,6 +2,7 @@
 // Не зависит от Unity: одинаково работает в VR, MR и на телефоне.
 
 using System;
+using System.Collections.Generic;
 
 namespace XrInterior.ProjectData
 {
@@ -61,25 +62,46 @@ namespace XrInterior.ProjectData
             if (project == null) { Clear(); return null; }
             if (step == 0) step = 1;
 
+            // Скрытые и заблокированные слои (B-13) пропускаем. У группы выбирается один предмет, остальные пропускаем.
             if (kind == SelectionKind.Object)
             {
-                if (project.Objects.Count == 0) { Clear(); return null; }
-                int index = SelectedPart == null ? project.Objects.FindIndex(o => o.Id == SelectedId) : -1;
-                int next = Wrap(index, step, project.Objects.Count);
-                Select(project.Objects[next].Id);
-                return SelectedId;
+                var ids = new List<string>();
+                var seenGroups = new HashSet<string>();
+                string current = SelectedPart == null ? SelectedId : null;
+                PlacedObject currentObj = current != null ? project.Objects.Find(o => o.Id == current) : null;
+                foreach (PlacedObject o in project.Objects)
+                {
+                    if (!LayerRules.IsElementEditable(project, o.Id)) continue;
+                    if (!string.IsNullOrEmpty(o.GroupId))
+                    {
+                        // Текущий выбранный предмет группы представляет свою группу, остальные её предметы пропускаем.
+                        bool representsCurrent = currentObj != null && currentObj.GroupId == o.GroupId;
+                        if (representsCurrent && o.Id != current) continue;
+                        if (!representsCurrent && !seenGroups.Add(o.GroupId)) continue;
+                    }
+                    ids.Add(o.Id);
+                }
+                return CycleIds(ids, current, step);
             }
 
             if (kind == SelectionKind.Wall)
             {
-                if (project.Walls.Count == 0) { Clear(); return null; }
-                int index = SelectedPart == null ? project.Walls.FindIndex(w => w.Id == SelectedId) : -1;
-                int next = Wrap(index, step, project.Walls.Count);
-                Select(project.Walls[next].Id);
-                return SelectedId;
+                var ids = new List<string>();
+                foreach (Wall w in project.Walls)
+                    if (LayerRules.IsElementEditable(project, w.Id)) ids.Add(w.Id);
+                return CycleIds(ids, SelectedPart == null ? SelectedId : null, step);
             }
 
             return null;
+        }
+
+        private string CycleIds(List<string> ids, string current, int step)
+        {
+            if (ids.Count == 0) { Clear(); return null; }
+            int index = current != null ? ids.IndexOf(current) : -1;
+            int next = Wrap(index, step, ids.Count);
+            Select(ids[next]);
+            return SelectedId;
         }
 
         // Из позиции -1 («ничего не выбрано») шаг вперёд даёт первый элемент, шаг назад - последний.
@@ -89,7 +111,10 @@ namespace XrInterior.ProjectData
             return ((index + step) % count + count) % count;
         }
 
-        /// <summary>Снимает выбор, если выбранного элемента больше нет в проекте (удалён или отменено добавление).</summary>
+        /// <summary>
+        /// Снимает выбор, если выбранного элемента больше нет в проекте (удалён или отменено добавление)
+        /// либо его слой скрыт или заблокирован.
+        /// </summary>
         public void Refresh(Project project)
         {
             if (SelectedId == null) return;
@@ -98,7 +123,8 @@ namespace XrInterior.ProjectData
             bool exists;
             if (SelectedPart != null) exists = project.Rooms.Exists(r => r.Id == SelectedId);
             else exists = project.Objects.Exists(o => o.Id == SelectedId) || project.Walls.Exists(w => w.Id == SelectedId);
-            if (!exists) Clear();
+            // Элемент скрытого или заблокированного слоя выбранным не остаётся (B-13).
+            if (!exists || !LayerRules.IsElementEditable(project, SelectedId)) Clear();
         }
     }
 }

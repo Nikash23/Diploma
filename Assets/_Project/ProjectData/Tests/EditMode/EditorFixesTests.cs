@@ -155,6 +155,75 @@ namespace XrInterior.ProjectData.Tests
             Assert.AreEqual(1, _project.Objects.Count);
         }
 
+        // ---- FR-207: запрет размещения внутри реального объекта при добавлении ----
+
+        private sealed class BlockedDisc : IRealityCollisionChecker
+        {
+            public float X, Z, Radius;
+            public bool IsBlocked(float centerX, float centerY, float centerZ,
+                float sizeX, float sizeY, float sizeZ, float yawDegrees, out string reason)
+            {
+                bool hit = PlanGeometry.Dist(centerX, centerZ, X, Z) < Radius;
+                reason = hit ? "Реальный стол." : null;
+                return hit;
+            }
+        }
+
+        [Test]
+        public void AddFromCatalog_OnRealObject_WithBlockOnReality_IsRejected()
+        {
+            _tools.Reality = new AlwaysBlocked();
+            _tools.BlockOnReality = true;
+
+            ToolResult r = _tools.AddFromCatalog("chair");
+
+            Assert.IsFalse(r.Success);
+            Assert.AreEqual(0, _project.Objects.Count);
+        }
+
+        [Test]
+        public void AddFromCatalog_Picture_OnRealObject_WithBlockOnReality_IsRejected()
+        {
+            _tools.Reality = new AlwaysBlocked();
+            _tools.BlockOnReality = true;
+
+            ToolResult r = _tools.AddFromCatalog("picture");
+
+            Assert.IsFalse(r.Success);
+            Assert.AreEqual(0, _project.Objects.Count);
+        }
+
+        [Test]
+        public void AddFromCatalog_WithBlockOnReality_AvoidsRealObject()
+        {
+            ToolResult probe = _tools.AddFromCatalog("chair");
+            PlacedObject usual = Find(probe.ObjectId);
+            float ux = usual.Position.X, uz = usual.Position.Z;
+            _tools.Delete(probe.ObjectId);
+            Assert.AreEqual(0, _projects.Current.Objects.Count);
+
+            _tools.Reality = new BlockedDisc { X = ux, Z = uz, Radius = 1.0f };
+            _tools.BlockOnReality = true;
+
+            ToolResult r = _tools.AddFromCatalog("chair");
+
+            Assert.IsTrue(r.Success, r.Message);
+            PlacedObject o = _projects.Current.Objects.Find(x => x.Id == r.ObjectId);
+            Assert.GreaterOrEqual(PlanGeometry.Dist(o.Position.X, o.Position.Z, ux, uz), 1.0f);
+        }
+
+        [Test]
+        public void AddFromCatalog_OtherObjectsEverywhere_WithBlockOnReality_StillPlacedWithWarning()
+        {
+            // Запрет касается только реальных объектов: огромный предмет без места всё равно ставится (красным).
+            _tools.BlockOnReality = true;
+
+            ToolResult r = _tools.AddFromCatalog("giant");
+
+            Assert.IsTrue(r.Success, r.Message);
+            Assert.IsNotNull(r.Warning);
+        }
+
         [Test]
         public void AddFromCatalog_NearPoint_PlacesCloseToIt()
         {

@@ -1,17 +1,23 @@
 // XR-надстройка над ProjectPreview (B-07, часть 2, FR-103, FR-113).
 // ProjectPreview рисует проект и выполняет все действия, он не знает про XR. Этот компонент добавляет только то,
 // что зависит от XR Interaction Toolkit: хват предметов и добавленных стен лучом контроллера (выбор и перемещение),
-// выбор основных стен лучом (их можно выбрать и покрасить, но не двигать),
+// выбор основных стен, пола и потолка лучом (их можно выбрать и покрасить, но не двигать),
 // постановку XR-рига в комнату и точку, возле которой появляются новые предметы.
+// B-14: в режиме измерения нажатие триггера на любом элементе ставит точку измерения в месте попадания луча
+// (вместо выбора); предметы и перегородки при этом не двигаются.
+// B-13: элементы заблокированного слоя лучом не выбираются и не двигаются (точку измерения на них поставить можно);
+// предмет группы при переносе лучом тянет за собой всю группу.
 // Управления с клавиатуры и кнопок контроллеров здесь нет: все действия - в меню ProjectPreview.
 // Кнопки Touch-контроллеров добавим, когда будет гарнитура.
 // Все изменения проекта выполняют EditorTools и команды (undo/redo): здесь правил нет.
 
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using XrInterior.ProjectData;
 using XrInterior.ProjectData.UnityIntegration;
 
@@ -25,8 +31,20 @@ namespace XrInterior.EditorXR
         [Header("XR-риг: перетащить сюда объект XR Origin (XR Rig)")]
         public Transform xrOrigin;
 
+        [Header("Диагностика")]
+        [Tooltip("Писать в Console, когда луч наводится на стену или выбирает её (пока проверяем без гарнитуры)")]
+        public bool logRayEvents = true;
+
+        [Header("VR-панель меню (создаётся сама при запуске; снимите галочку, если не нужна)")]
+        public bool createVrPanel = true;
+
         private ProjectPreview _preview;
         private bool _rigPlaced;
+        private readonly List<Collider> _wallColliders = new List<Collider>();
+        private float _nextIgnore;
+        private int _lastControllers = -1;
+        private readonly HashSet<string> _measureGrabs = new HashSet<string>();   // элементы, «схваченные» в режиме измерения
+        private readonly Dictionary<string, Transform> _objectRoots = new Dictionary<string, Transform>();   // id предмета -> его корень в сцене
 
         // ---------- запуск ----------
 
@@ -44,8 +62,15 @@ namespace XrInterior.EditorXR
             _preview.frameCamera = false;   // камерой управляет XR-риг, а не предпросмотр
             _preview.ObjectViewBuilt += OnObjectViewBuilt;
             _preview.WallViewBuilt += OnWallViewBuilt;
+            _preview.PlaneViewBuilt += OnPlaneViewBuilt;
             _preview.ViewRebuilt += OnViewRebuilt;
             _preview.ProjectReopened += OnProjectReopened;
+
+            if (createVrPanel && FindFirstObjectByType<XrMenuPanel>() == null)
+            {
+                XrMenuPanel panel = new GameObject("VR-панель меню").AddComponent<XrMenuPanel>();
+                panel.preview = _preview;
+            }
         }
 
         private void Start()
@@ -53,13 +78,16 @@ namespace XrInterior.EditorXR
             // Новые предметы появляются рядом с пользователем: за точку отсчёта берём камеру XR-рига.
             Camera cam = Camera.main != null ? Camera.main : FindFirstObjectByType<Camera>();
             if (cam != null) _preview.spawnAnchor = cam.transform;
-            AllowRaysToHitTriggers();
+            int rays = AllowRaysToHitTriggers();
+            Debug.Log("XrEditorBridge: лучам разрешено попадать в триггеры (стены): компонентов " + rays + ".");
         }
 
         // Стены не твёрдые (коллайдеры-триггеры, игрок проходит сквозь них), но луч должен их «видеть», чтобы выбрать стену.
         // Свойство называется raycastTriggerInteraction и лежит в разных классах в зависимости от версии XRI, поэтому ищем по имени.
-        private static void AllowRaysToHitTriggers()
+        // Возвращает, у скольких компонентов луча удалось разрешить попадание в триггеры.
+        private static int AllowRaysToHitTriggers()
         {
+            int changed = 0;
             foreach (MonoBehaviour behaviour in FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
             {
                 if (behaviour == null) continue;
@@ -67,7 +95,69 @@ namespace XrInterior.EditorXR
                 if (type.Namespace == null || !type.Namespace.StartsWith("UnityEngine.XR.Interaction.Toolkit")) continue;
                 PropertyInfo property = type.GetProperty("raycastTriggerInteraction", BindingFlags.Public | BindingFlags.Instance);
                 if (property != null && property.PropertyType == typeof(QueryTriggerInteraction) && property.CanWrite)
+                {
                     property.SetValue(behaviour, QueryTriggerInteraction.Collide, null);
+                    changed++;
+                }
+            }
+            return changed;
+        }
+
+        // XR Interaction Toolkit сам собирает коллайдеры интерактивного объекта, но пропускает триггеры.
+        // Коллайдеры стен у нас триггеры (стена не твёрдая), поэтому добавляем их в список интерактивного объекта вручную
+        // и перерегистрируем объект (выключить и включить), чтобы менеджер взаимодействий узнал о них.
+        private static void RegisterTriggerColliders(XRBaseInteractable interactable, GameObject root)
+        {
+            bool added = false;
+            foreach (Collider c in root.GetComponentsInChildren<Collider>())
+            {
+                if (c == null || !c.isTrigger || interactable.colliders.Contains(c)) continue;
+                interactable.colliders.Add(c);
+                added = true;
+            }
+            if (added)
+            {
+                interactable.enabled = false;
+                interactable.enabled = true;
+            }
+        }
+
+        private void Update()
+        {
+            // Пара «контроллер игрока - коллайдер стены» сбрасывается, если выключить и включить контроллер,
+            // поэтому исключение из столкновений подтверждаем несколько раз в секунду.
+            if (Time.unscaledTime < _nextIgnore) return;
+            _nextIgnore = Time.unscaledTime + 0.5f;
+            ApplyWallIgnores();
+        }
+
+        // Лучи XR Toolkit по умолчанию не видят триггеры, поэтому у стены обычный (не триггерный) коллайдер.
+        // Игрока он не задерживает: пара «CharacterController игрока - коллайдер стены» исключена из столкновений.
+        private void MakeWallRayVisible(GameObject root)
+        {
+            foreach (Collider c in root.GetComponentsInChildren<Collider>())
+            {
+                c.isTrigger = false;
+                _wallColliders.Add(c);
+            }
+            ApplyWallIgnores();
+        }
+
+        private void ApplyWallIgnores()
+        {
+            _wallColliders.RemoveAll(c => c == null);
+            CharacterController[] controllers = FindObjectsByType<CharacterController>(FindObjectsSortMode.None);
+            foreach (CharacterController cc in controllers)
+            {
+                if (cc == null || !cc.enabled || !cc.gameObject.activeInHierarchy) continue;
+                foreach (Collider c in _wallColliders)
+                    if (c != null && c.enabled) Physics.IgnoreCollision(cc, c, true);
+            }
+
+            if (controllers.Length != _lastControllers)
+            {
+                _lastControllers = controllers.Length;
+                Debug.Log("XrEditorBridge: стены видны лучу, но не задерживают игрока. Контроллеров персонажа (CharacterController): " + controllers.Length + ".");
             }
         }
 
@@ -77,6 +167,7 @@ namespace XrInterior.EditorXR
             {
                 _preview.ObjectViewBuilt -= OnObjectViewBuilt;
                 _preview.WallViewBuilt -= OnWallViewBuilt;
+                _preview.PlaneViewBuilt -= OnPlaneViewBuilt;
                 _preview.ViewRebuilt -= OnViewRebuilt;
                 _preview.ProjectReopened -= OnProjectReopened;
             }
@@ -101,8 +192,22 @@ namespace XrInterior.EditorXR
         {
             string id = o.Id;
             Transform visual = root.transform;
+            _objectRoots[id] = visual;
+
+            // Заблокированный слой (B-13): предмет не берётся в руку, луч только ставит точку измерения.
+            if (!_preview.IsEditable(id))
+            {
+                XRSimpleInteractable locked = root.AddComponent<XRSimpleInteractable>();
+                locked.selectEntered.AddListener(args =>
+                {
+                    if (TryMeasure(args)) return;
+                    _preview.Status = "Предмет нельзя выбрать: " + _preview.LockReason(id);
+                });
+                return;
+            }
+
             XRGrabInteractable grab = MakeGrabbable(root);
-            grab.selectEntered.AddListener(args => OnGrabbed(id, "Предмет"));
+            grab.selectEntered.AddListener(args => OnGrabbed(id, "Предмет", args));
             grab.selectExited.AddListener(args => OnReleased(id, visual, false));
         }
 
@@ -110,12 +215,21 @@ namespace XrInterior.EditorXR
         {
             string id = w.Id;
 
+            MakeWallRayVisible(root);   // до добавления интерактивного компонента: он собирает коллайдеры при создании
+
             // Основную стену комнаты можно только выбрать (и покрасить), добавленную перегородку ещё и переносить.
-            if (WallPlacement.IsRoomBoundaryWall(_preview.Projects.Current, w))
+            // Стену заблокированного слоя (B-13) не берём в руку, выбрать её тоже нельзя.
+            bool editable = _preview.IsEditable(id);
+            if (WallPlacement.IsRoomBoundaryWall(_preview.Projects.Current, w) || !editable)
             {
                 XRSimpleInteractable pick = root.AddComponent<XRSimpleInteractable>();
+                RegisterTriggerColliders(pick, root);
+                pick.hoverEntered.AddListener(args => LogRay("луч навёлся на стену " + id));
                 pick.selectEntered.AddListener(args =>
                 {
+                    if (TryMeasure(args)) return;
+                    if (!_preview.IsEditable(id)) { _preview.Status = "Стену нельзя выбрать: " + _preview.LockReason(id); return; }
+                    LogRay("основная стена " + id + " выбрана лучом");
                     _preview.Selection.Select(id);
                     _preview.Status = "Выбрана основная стена.";
                 });
@@ -124,21 +238,146 @@ namespace XrInterior.EditorXR
 
             Transform visual = root.transform;
             XRGrabInteractable grab = MakeGrabbable(root);
-            grab.selectEntered.AddListener(args => OnGrabbed(id, "Стена"));
+            RegisterTriggerColliders(grab, root);
+            grab.hoverEntered.AddListener(args => LogRay("луч навёлся на перегородку " + id));
+            grab.selectEntered.AddListener(args => OnGrabbed(id, "Стена", args));
             grab.selectExited.AddListener(args => OnReleased(id, visual, true));
         }
 
-        private void OnGrabbed(string id, string what)
+        // Пол и потолок: их можно выбрать лучом (и покрасить), двигать их нельзя.
+        private void OnPlaneViewBuilt(GameObject go, Room room, string part)
+        {
+            bool isCeiling = part == EditorSelection.PartCeiling;
+
+            // У пола коллайдер уже есть (на нём стоит риг). У потолка его не было: добавляем, чтобы луч его видел,
+            // и исключаем из столкновений с игроком, чтобы потолок никогда не задерживал риг.
+            if (isCeiling && go.GetComponent<MeshCollider>() == null)
+            {
+                MeshFilter filter = go.GetComponent<MeshFilter>();
+                if (filter == null || filter.sharedMesh == null) return;
+                MeshCollider collider = go.AddComponent<MeshCollider>();
+                collider.sharedMesh = filter.sharedMesh;
+                _wallColliders.Add(collider);
+                ApplyWallIgnores();
+            }
+
+            string roomId = room.Id;
+            string what = isCeiling ? "потолок" : "пол";
+            XRSimpleInteractable pick = go.AddComponent<XRSimpleInteractable>();
+            pick.hoverEntered.AddListener(args => LogRay("луч навёлся на " + what));
+            pick.selectEntered.AddListener(args =>
+            {
+                if (TryMeasure(args)) return;
+                if (!_preview.IsEditable(roomId))
+                {
+                    _preview.Status = (isCeiling ? "Потолок" : "Пол") + " нельзя выбрать: " + _preview.LockReason(roomId);
+                    return;
+                }
+                LogRay(what + " выбран лучом");
+                _preview.Selection.SelectRoomPart(roomId, part);
+                _preview.Status = isCeiling ? "Выбран потолок." : "Выбран пол.";
+            });
+        }
+
+        private void LogRay(string message)
+        {
+            if (logRayEvents) Debug.Log("XrEditorBridge: " + message + ".");
+        }
+
+        // Режим измерения: точка в месте попадания луча. true - точка поставлена или режим включён (выбирать элемент не нужно).
+        private bool TryMeasure(SelectEnterEventArgs args)
+        {
+            if (!_preview.Measure.Active) return false;
+            Vector3 point;
+            if (!TryGetHitPoint(args, out point))
+            {
+                _preview.Status = "Измерение: не удалось определить точку попадания луча. Наведите луч на пол, стену или предмет.";
+                return true;   // режим измерения включён: элемент всё равно не выбираем
+            }
+            LogRay("точка измерения " + point.ToString("F3"));
+            _preview.MeasureAt(point);
+            return true;
+        }
+
+        // Точка попадания луча. В XR-риге из Starter Assets стоит Near-Far Interactor, в других ригах - XR Ray Interactor.
+        private static bool TryGetHitPoint(SelectEnterEventArgs args, out Vector3 point)
+        {
+            point = Vector3.zero;
+            if (args == null || args.interactorObject == null) return false;
+
+            // 1. Обычный луч (XR Ray Interactor).
+            XRRayInteractor ray = args.interactorObject as XRRayInteractor;
+            RaycastHit hit;
+            if (ray != null && ray.TryGetCurrent3DRaycastHit(out hit)) { point = hit.point; return true; }
+
+            // 2. Near-Far Interactor (и любой луч-кривая): метод TryGetCurveEndPoint. Вызываем по имени, потому что
+            //    его сигнатура менялась между версиями XRI. Принимаем только настоящее попадание (ValidCastHit).
+            object interactor = args.interactorObject;
+            foreach (MethodInfo method in interactor.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (method.Name != "TryGetCurveEndPoint") continue;
+                ParameterInfo[] ps = method.GetParameters();
+                if (ps.Length == 0 || ps[0].ParameterType != typeof(Vector3).MakeByRefType()) continue;
+                var values = new object[ps.Length];
+                values[0] = Vector3.zero;
+                for (int i = 1; i < ps.Length; i++)
+                    values[i] = ps[i].HasDefaultValue ? ps[i].DefaultValue : (ps[i].ParameterType == typeof(bool) ? (object)false : null);
+                try
+                {
+                    object result = method.Invoke(interactor, values);
+                    bool ok = result is bool ? (bool)result : result != null && result.ToString() == "ValidCastHit";
+                    if (ok) { point = (Vector3)values[0]; return true; }
+                }
+                catch (Exception) { }
+                break;
+            }
+
+            // 3. Запасной путь: свой луч из контроллера вперёд (попадает и в стены, и в пол).
+            Transform origin = args.interactorObject.transform;
+            if (origin != null && Physics.Raycast(origin.position, origin.forward, out hit, 30f, ~0, QueryTriggerInteraction.Collide))
+            {
+                point = hit.point;
+                return true;
+            }
+            return false;
+        }
+
+        private void OnGrabbed(string id, string what, SelectEnterEventArgs args)
         {
             _preview.RebuildHolds++;   // пока элемент в руке, сцена не перерисовывается
+            if (TryMeasure(args))
+            {
+                _measureGrabs.Add(id);   // при отпускании не двигаем: элемент вернётся на место
+                return;
+            }
             _preview.Selection.Select(id);
             _preview.Status = "Выбрано: " + what + ".";
+            if (what == "Предмет") CarryGroup(id);
+        }
+
+        // Предмет группы (B-13): на время переноса остальные предметы группы цепляем к нему, чтобы они ехали вместе.
+        // После отпускания сцена всё равно перерисовывается по проекту, так что эти связи живут только до перерисовки.
+        private void CarryGroup(string id)
+        {
+            Project p = _preview.Projects.Current;
+            Transform held;
+            if (p == null || !_objectRoots.TryGetValue(id, out held) || held == null) return;
+            List<string> members = GroupRules.MemberIds(p, id);
+            if (members.Count < GroupRules.MinMembers) return;
+            foreach (string other in members)
+            {
+                Transform t;
+                if (other == id || !_objectRoots.TryGetValue(other, out t) || t == null) continue;
+                t.SetParent(held, true);
+            }
+            _preview.Status = "Выбрана группа (предметов: " + members.Count + ").";
         }
 
         private void OnReleased(string id, Transform visual, bool isWall)
         {
             try
             {
+                if (_measureGrabs.Remove(id)) return;   // это была точка измерения, а не перенос
                 Project p = _preview.Projects.Current;
                 if (p == null || visual == null || _preview.Tools == null || _preview.ViewRoot == null) return;
 
@@ -237,6 +476,7 @@ namespace XrInterior.EditorXR
             xrOrigin.position = target;
             xrOrigin.rotation = _preview.transform.rotation;
             if (wasEnabled) cc.enabled = true;
+            ApplyWallIgnores();
 
             _rigPlaced = true;
         }

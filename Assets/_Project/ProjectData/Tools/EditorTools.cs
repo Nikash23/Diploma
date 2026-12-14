@@ -7,10 +7,14 @@
 //    и не меняет сторону стены сам по себе;
 //  - пересечения (со стенами, предметами и реальной геометрией) не мешают действию: они возвращаются как
 //    предупреждение, а предмет подсвечивается красным. Запрет подтверждения размещения в реальном объекте
-//    (FR-207) включается свойством BlockOnReality - им воспользуется шаг «Подтвердить»;
-//  - предмет при добавлении появляется ВСЕГДА (в свободном месте, а если его нет - в пересечении, красным);
+//    (FR-207) включается свойством BlockOnReality. Отдельного шага «Подтвердить» нет: подтверждение - это само
+//    действие (отпустить предмет, нажать кнопку), поэтому при BlockOnReality такие действия отклоняются;
+//  - предмет при добавлении появляется в свободном месте, а если его нет - в пересечении, красным.
+//    При BlockOnReality пересечение с реальным объектом не допускается: если места без него нет, добавление отклоняется;
 //  - предмет поворачивается шагом из SnapSettings (15°), стена - на 90°; предметы на стене не вращаются;
 //  - дубликат ставится рядом с оригиналом вдоль его локальной оси X.
+//  - B-13: элементы скрытого или заблокированного слоя не меняются; предмет группы двигается, поворачивается,
+//    удаляется и дублируется вместе со всей группой (EditorTools.Groups.cs).
 
 using System;
 using System.Collections.Generic;
@@ -37,7 +41,7 @@ namespace XrInterior.ProjectData
         }
     }
 
-    public sealed class EditorTools
+    public sealed partial class EditorTools
     {
         /// <summary>Зазор между оригиналом и дубликатом, метры.</summary>
         public const float DuplicateGap = 0.1f;
@@ -115,6 +119,8 @@ namespace XrInterior.ProjectData
             if (p.Rooms.Count == 0) return ToolResult.Fail("В проекте нет помещения.");
             CatalogItem item = _catalog.GetItem(catalogId);
             if (item == null) return ToolResult.Fail("В каталоге нет предмета " + catalogId + ".");
+            string layerBlock = LayerRules.LayerLockReason(p, LayerIds.Furniture);
+            if (layerBlock != null) return ToolResult.Fail("Нельзя поставить: " + layerBlock);
 
             Room room = hasNear ? RoomFor(p, nearArg) : p.Rooms[0];
             int floor = room.Floor;
@@ -128,13 +134,14 @@ namespace XrInterior.ProjectData
             candidates.Sort((a, b) => a.D.CompareTo(b.D));
 
             PlacementResult chosen = null;
-            PlacementResult firstValid = null;
+            PlacementResult firstValid = null;      // запасной вариант: первое место, где нет запрета FR-207
+            bool anyCandidate = candidates.Count > 0;
             int checkedCount = 0;
             foreach (Candidate2 c in candidates)
             {
-                if (firstValid == null) firstValid = c.Placement;
                 CollisionReport probe = CollisionService.Check(p, item, c.Placement, _catalog, Reality, floor);
                 if (!probe.HasCollisions) { chosen = c.Placement; break; }
+                if (firstValid == null && !(BlockOnReality && probe.HasBlocking)) firstValid = c.Placement;
                 if (++checkedCount >= 600) break;
             }
             if (chosen == null) chosen = firstValid;
@@ -142,7 +149,9 @@ namespace XrInterior.ProjectData
             if (chosen == null)
             {
                 if (item.Placement == PlacementRule.Wall)
-                    return ToolResult.Fail("Для «" + item.Name + "» нет подходящего места на стенах.");
+                    return ToolResult.Fail(anyCandidate && BlockOnReality
+                        ? "Нельзя поставить «" + item.Name + "»: на стенах нет места вне реальных объектов."
+                        : "Для «" + item.Name + "» нет подходящего места на стенах.");
 
                 // Предмет не помещается нигде «чисто»: ставим в центр помещения, он будет красным.
                 float y = item.Placement == PlacementRule.Ceiling ? room.Elevation + room.Height : room.Elevation;
@@ -157,6 +166,9 @@ namespace XrInterior.ProjectData
 
             // Пересечения считаем ДО добавления, иначе предмет «пересечётся» сам с собой.
             CollisionReport report = CollisionService.Check(p, item, chosen, _catalog, Reality, floor);
+            if (BlockOnReality && report.HasBlocking)
+                return ToolResult.Fail("Нельзя поставить «" + item.Name + "»: нет места вне реальных объектов ("
+                    + report.BlockingSummary + ").");
             PlacedObject created = PlacementService.CreateObject(item, chosen);
             string error = Exec(new AddObjectCommand(created, "Поставить: " + item.Name));
             if (error != null) return ToolResult.Fail("Не удалось поставить: " + error);
@@ -205,6 +217,8 @@ namespace XrInterior.ProjectData
             Project p = _projects.Current;
             if (p == null) return ToolResult.Fail("Нет открытого проекта.");
             if (p.Rooms.Count == 0) return ToolResult.Fail("В проекте нет помещения.");
+            string layerBlock = LayerRules.LayerLockReason(p, LayerIds.Architecture);
+            if (layerBlock != null) return ToolResult.Fail("Нельзя добавить перегородку: " + layerBlock);
 
             Room room = RoomFor(p, near);
             PlanPoint c = PlanGeometry.Contains(room.Boundary, near.X, near.Z) ? near : PlanGeometry.InteriorPoint(room.Boundary);
@@ -235,6 +249,8 @@ namespace XrInterior.ProjectData
             if (p == null) return ToolResult.Fail("Нет открытого проекта.");
             Wall wall = p.Walls.Find(w => w.Id == wallId);
             if (wall == null) return ToolResult.Fail("Сначала выберите стену.");
+            ToolResult locked = LockCheck(p, wallId);
+            if (locked != null) return locked;
 
             OpeningSize size = type == OpeningType.Door ? OpeningPresets.Door : OpeningPresets.Window;
             float length = WallRules.Length(wall);
@@ -266,6 +282,7 @@ namespace XrInterior.ProjectData
             Project p; PlacedObject obj; CatalogItem item;
             ToolResult fail = Resolve(objectId, out p, out obj, out item);
             if (fail != null) return fail;
+            if (GroupRules.IsGrouped(p, obj.Id)) return MoveGroupTo(p, obj, target);
 
             int floor = FloorOf(p);
             PlacementResult placement;
@@ -299,6 +316,8 @@ namespace XrInterior.ProjectData
         {
             Project p = _projects.Current;
             if (p == null) return ToolResult.Fail("Нет открытого проекта.");
+            ToolResult locked = LockCheck(p, id);
+            if (locked != null) return locked;
 
             PlacedObject obj = p.Objects.Find(o => o.Id == id);
             if (obj == null)
@@ -311,7 +330,7 @@ namespace XrInterior.ProjectData
             CatalogItem item = _catalog.GetItem(obj.CatalogId);
             if (item == null) return ToolResult.Fail("Предмета '" + obj.CatalogId + "' нет в каталоге, действие недоступно.");
 
-            if (item.Placement == PlacementRule.Wall)
+            if (item.Placement == PlacementRule.Wall && !GroupRules.IsGrouped(p, obj.Id))
             {
                 Wall wall = WallPlacement.FindWallOf(p, obj, FloorOf(p));
                 if (wall == null) return ToolResult.Fail("Не найдена стена, на которой висит предмет.");
@@ -333,6 +352,7 @@ namespace XrInterior.ProjectData
             if (fail != null) return fail;
             if (item.Placement != PlacementRule.Wall)
                 return ToolResult.Fail("Вдоль стены двигаются только предметы на стене.");
+            if (GroupRules.IsGrouped(p, obj.Id)) return ToolResult.Fail(GroupedWallItemMessage);
 
             Wall wall = WallPlacement.FindWallOf(p, obj, FloorOf(p));
             if (wall == null) return ToolResult.Fail("Не найдена стена, на которой висит предмет.");
@@ -349,6 +369,7 @@ namespace XrInterior.ProjectData
             if (fail != null) return fail;
             if (item.Placement != PlacementRule.Wall)
                 return ToolResult.Fail("По высоте двигаются только предметы на стене.");
+            if (GroupRules.IsGrouped(p, obj.Id)) return ToolResult.Fail(GroupedWallItemMessage);
 
             float current = obj.Position.Y - ElevationOf(p, obj, FloorOf(p));
             return MoveTo(objectId, new PlanPoint(obj.Position.X, obj.Position.Z), current + dy);
@@ -380,6 +401,8 @@ namespace XrInterior.ProjectData
             if (p == null) return ToolResult.Fail("Нет открытого проекта.");
             Wall wall = p.Walls.Find(w => w.Id == wallId);
             if (wall == null) return ToolResult.Fail("Сначала выберите стену.");
+            ToolResult locked = LockCheck(p, wallId);
+            if (locked != null) return locked;
             if (WallPlacement.IsRoomBoundaryWall(p, wall)) return ToolResult.Fail(MainWallMessage);
 
             float step = _snap.PositionStep;
@@ -427,12 +450,17 @@ namespace XrInterior.ProjectData
             if (p != null && !p.Objects.Exists(o => o.Id == id))
             {
                 Wall wall = p.Walls.Find(w => w.Id == id);
-                if (wall != null) return RotateWall(wall, degrees);
+                if (wall != null)
+                {
+                    ToolResult locked = LockCheck(p, id);
+                    return locked ?? RotateWall(wall, degrees);
+                }
             }
 
             PlacedObject obj; CatalogItem item;
             ToolResult fail = Resolve(id, out p, out obj, out item);
             if (fail != null) return fail;
+            if (GroupRules.IsGrouped(p, obj.Id)) return RotateGroup(p, obj, degrees);
 
             if (item.Placement == PlacementRule.Wall)
                 return ToolResult.Fail("Предмет на стене не вращается: его поворот задаёт стена.");
@@ -480,10 +508,19 @@ namespace XrInterior.ProjectData
         {
             Project p = _projects.Current;
             if (p == null) return ToolResult.Fail("Нет открытого проекта.");
+            ToolResult locked = LockCheck(p, id);
+            if (locked != null) return locked;
 
             PlacedObject obj = p.Objects.Find(o => o.Id == id);
+            if (obj != null && GroupRules.IsGrouped(p, obj.Id)) return DeleteGroup(p, obj);
             if (obj != null)
             {
+                // Предмет есть и в других вариантах планировки (B-04): убираем его только из открытого.
+                if (VariantRules.IsPresentInOtherVariant(p, obj.Id))
+                {
+                    _commands.Execute(new HideObjectInVariantCommand(obj.Id));
+                    return ToolResult.Ok("Убрано из этого варианта (в других вариантах предмет остался).");
+                }
                 _commands.Execute(new RemoveObjectCommand(obj.Id, "Удалить объект"));
                 return ToolResult.Ok("Удалено.");
             }
@@ -506,6 +543,7 @@ namespace XrInterior.ProjectData
             Project p; PlacedObject obj; CatalogItem item;
             ToolResult fail = Resolve(objectId, out p, out obj, out item);
             if (fail != null) return fail;
+            if (GroupRules.IsGrouped(p, obj.Id)) return DuplicateGroup(p, obj);
 
             float distance = item.Size.X * Math.Abs(obj.Scale.X) + DuplicateGap;
             float yaw = obj.Rotation.Y * DegToRad;
@@ -543,6 +581,8 @@ namespace XrInterior.ProjectData
 
             obj = project.Objects.Find(o => o.Id == objectId);
             if (obj == null) return ToolResult.Fail("Объект не найден.");
+            ToolResult locked = LockCheck(project, objectId);
+            if (locked != null) return locked;
 
             item = _catalog.GetItem(obj.CatalogId);
             if (item == null)
