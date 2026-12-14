@@ -1,0 +1,20 @@
+﻿
+12-02 19:40:02.861 14212 14240 I Unity   : [Anchor] restore attempt 1/5, look around the room
+12-02 19:40:02.921 14212 14240 I Unity   : [Anchor] RESTORED anchor 8369722c-da3b-789d-6400-a8529b260b37, saved at 
+2026-12-02T19:38:19
+12-02 19:40:02.921 14212 14240 I Unity   : [Anchor] reference marks: 5. Measure them in the same order with left 
+trigger
+12-02 19:40:20.321 14212 14240 I Unity   : [Anchor] hold still...
+12-02 19:40:21.820 14212 14240 I Unity   : [Anchor] SHIFT M1: 0,022 m (vertical 0,021 m, from anchor 3,19 m)
+12-02 19:40:29.889 14212 14240 I Unity   : [Anchor] hold still...
+12-02 19:40:31.389 14212 14240 I Unity   : [Anchor] SHIFT M2: 0,010 m (vertical -0,001 m, from anchor 3,55 m)
+12-02 19:40:36.985 14212 14240 I Unity   : [Anchor] hold still...
+12-02 19:40:38.487 14212 14240 I Unity   : [Anchor] SHIFT M3: 0,031 m (vertical 0,000 m, from anchor 1,95 m)
+12-02 19:40:43.847 14212 14240 I Unity   : [Anchor] hold still...
+12-02 19:40:45.347 14212 14240 I Unity   : [Anchor] SHIFT M4: 0,003 m (vertical -0,002 m, from anchor 0,63 m)
+12-02 19:40:51.194 14212 14240 I Unity   : [Anchor] hold still...
+12-02 19:40:52.708 14212 14240 I Unity   : [Anchor] SHIFT M5: 0,009 m (vertical -0,009 m, from anchor 2,46 m)
+12-02 19:40:52.709 14212 14240 I Unity   : [Anchor] RESULT: marks=5 max=0,031 m mean=0,015 m PASS (limit 0,10 m)
+
+
+

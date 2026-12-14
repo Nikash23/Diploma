@@ -1,0 +1,16 @@
+
+12-02 13:36:32.078 10979 11017 I Unity   : [Align] point A recorded (-1.130, 1.051, 4.091). Now go to point B and 
+press left X
+12-02 13:36:41.012 10979 11017 I Unity   : [Align] distance between points: measured 5,534 m, expected 5,830 m
+12-02 13:36:41.012 10979 11017 I Unity   : [Align] calibrated: offset=(-1.130, 0.917, 4.091) rotY=104,29 baseline 
+error=0,296 m quality=0
+12-02 13:36:41.013 10979 11017 I Unity   : [Align] calibration done. Look at the red/blue lines, then check points 
+with left Y
+12-02 13:36:46.038 10979 11017 I Unity   : [Align] CHECK P1: expected (0,00; 0,00) measured (5,605; -0,038) 
+error=5,606 m
+12-02 13:36:46.039 10979 11017 I Unity   : [Align] next: stand on P2 (5,83; 0,00) and press left Y
+12-02 13:36:52.843 10979 11017 I Unity   : [Align] CHECK P2: expected (5,83; 0,00) measured (0,363; 0,438) error=5,485 
+m
+12-02 13:36:52.843 10979 11017 I Unity   : [Align] next: stand on P3 (0,00; 6,47) and press left Y
+
+
