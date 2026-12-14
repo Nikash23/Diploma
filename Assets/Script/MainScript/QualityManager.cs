@@ -67,8 +67,8 @@ public class QualityManager : MonoBehaviour
         if (tick < 0.5f) return;
         float dt = tick; tick = 0f;
 
-        if (log.P95WorkMs > log.BudgetMs) { overTime += dt; underTime = 0f; }
-        else if (log.P95WorkMs < log.BudgetMs * upThreshold) { underTime += dt; overTime = 0f; }
+        if (log.P95FrameMs > log.BudgetMs * 1.2f || log.MissedPct > 5f) { overTime += dt; underTime = 0f; }
+        else if (log.P95FrameMs < log.BudgetMs * 1.05f && log.MissedPct < 1f) { underTime += dt; overTime = 0f; }
         else { overTime = 0f; underTime = 0f; }
 
         if (overTime >= downAfterSeconds && Current > Level.Low)

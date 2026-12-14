@@ -513,6 +513,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FrameTimeLogger
   questHz: 72
   pcHz: 60
+  missFactor: 1.5
   showOverlay: 1
   overlayOffset: {x: 0, y: -0.18, z: 0.7}
 --- !u!4 &663276944
@@ -757,7 +758,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!23 &990106724
 MeshRenderer:
   m_ObjectHideFlags: 0
