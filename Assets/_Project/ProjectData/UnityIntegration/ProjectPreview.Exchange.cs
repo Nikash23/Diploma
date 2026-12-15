@@ -27,7 +27,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             Project p = _projects.Current;
             m.Add(MenuBlock.Label("Файл проекта один и тот же на Quest и на телефоне. Экспортируйте его в папку обмена, перенесите файл в такую же папку на другом устройстве и импортируйте. Если отпечатки на двух устройствах совпадают, объекты проекта совпадают."));
-            m.Add(MenuBlock.Status("Отпечаток проекта: " + ProjectFingerprint.Compute(p) + " (" + ProjectFingerprint.Summary(p) + ")"));
+            m.Add(MenuBlock.Status("Отпечаток проекта: " + FingerprintCached(p) + " (" + ProjectFingerprint.Summary(p) + ")"));
             m.Add(MenuBlock.Button("Экспортировать в папку обмена", ExportToExchange));
             m.Add(MenuBlock.Label("Папка обмена: " + ExchangeFolder));
 
@@ -54,6 +54,21 @@ namespace XrInterior.ProjectData.UnityIntegration
                     MenuBlock.Button("Заменить", () => ImportFromExchange(file, ImportMode.Replace)),
                     MenuBlock.Button("Копией", () => ImportFromExchange(file, ImportMode.KeepBoth))));
             }
+        }
+
+        // Отпечаток пересчитывается, только когда проект изменился (а не при каждой перерисовке меню).
+        private string _fingerprint;
+        private string _fingerprintKey;
+
+        private string FingerprintCached(Project p)
+        {
+            string key = p.Id + "|" + p.UpdatedAt.Ticks;
+            if (_fingerprint == null || _fingerprintKey != key)
+            {
+                _fingerprint = ProjectFingerprint.Compute(p);
+                _fingerprintKey = key;
+            }
+            return _fingerprint;
         }
 
         private List<ExchangeFileInfo> SafeList()
