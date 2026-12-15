@@ -50,7 +50,7 @@ namespace XrInterior.ProjectData.Tests
             string path = Path.Combine(Application.dataPath, "_Project/ProjectData/Resources/" + ContentMap.CatalogResource + ".json");
             Assert.IsTrue(File.Exists(path), "каталог должен лежать в Resources, иначе в шлеме его не будет");
             CatalogService catalog = CatalogService.FromJson(File.ReadAllText(path));
-            Assert.AreEqual(21, catalog.Search().Count);
+            Assert.AreEqual(22, catalog.Search().Count);
             Assert.IsFalse(File.Exists(Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/catalog_sample.json")),
                 "старая копия каталога удалена, чтобы не было двух разных каталогов");
         }

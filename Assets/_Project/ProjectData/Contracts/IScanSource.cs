@@ -14,7 +14,9 @@ namespace XrInterior.ProjectData
         /// <summary>
         /// Получить снимок текущей комнаты. Ровно один из колбэков вызывается в главном потоке Unity:
         /// done - со снимком, failed - с понятной человеку причиной.
+        /// newScan = true: шлем заново сканирует комнату (системная настройка пространства Quest, Space Setup),
+        /// false: берётся скан, который уже сохранён в шлеме (если его нет, шлем сам предложит отсканировать).
         /// </summary>
-        void Capture(Action<SpaceSnapshot> done, Action<string> failed);
+        void Capture(bool newScan, Action<SpaceSnapshot> done, Action<string> failed);
     }
 }
