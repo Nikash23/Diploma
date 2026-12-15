@@ -1113,6 +1113,8 @@ namespace XrInterior.ProjectData.UnityIntegration
                     if (ui.CanUndo) body.Add(MenuBlock.Label("Последнее действие: " + ui.UndoName + ". Действий в истории: " + ui.UndoCount + "."));
 
                     body.Add(MenuBlock.Space());
+                    if (AddHeader(body, "scan", "Помещение по скану"))
+                        AddScanSection(body);
                     if (AddHeader(body, "room", "Комната и потолок"))
                         AddRoomSection(body);
                     if (AddHeader(body, "exchange", "Обмен с телефоном (Android)"))

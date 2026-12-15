@@ -1,0 +1,883 @@
+{
+  "version": 1,
+  "id": "project_ace9d8808c91",
+  "name": "A-09 VR test room",
+  "units": "meters",
+  "createdAt": "2026-12-09T13:43:03.649149Z",
+  "updatedAt": "2026-12-09T15:01:54.104492Z",
+  "source": "template",
+  "reference": {
+    "origin": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "forward": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 1.0
+    },
+    "scale": 1.0
+  },
+  "rooms": [
+    {
+      "id": "room_1213856c9b5b",
+      "name": "Тестовая комната",
+      "floor": 1,
+      "elevation": 0.0,
+      "boundary": [
+        {
+          "x": 0.0,
+          "z": 0.0
+        },
+        {
+          "x": 10.04,
+          "z": 0.0
+        },
+        {
+          "x": 10.04,
+          "z": 2.83
+        },
+        {
+          "x": 6.47000027,
+          "z": 2.83
+        },
+        {
+          "x": 6.47000027,
+          "z": 5.83
+        },
+        {
+          "x": 0.0,
+          "z": 5.83
+        }
+      ],
+      "height": 2.5,
+      "template": "lShaped",
+      "templateParams": {
+        "width": 10.04,
+        "depth": 5.83,
+        "cutWidth": 3.57,
+        "cutDepth": 3.0
+      },
+      "state": "existing"
+    }
+  ],
+  "walls": [
+    {
+      "id": "wall_df6e450d1256",
+      "roomId": "room_1213856c9b5b",
+      "a": {
+        "x": 0.0,
+        "z": 0.0
+      },
+      "b": {
+        "x": 10.04,
+        "z": 0.0
+      },
+      "height": 2.5,
+      "thickness": 0.2,
+      "openingIds": [],
+      "state": "existing"
+    },
+    {
+      "id": "wall_373c49304439",
+      "roomId": "room_1213856c9b5b",
+      "a": {
+        "x": 10.04,
+        "z": 0.0
+      },
+      "b": {
+        "x": 10.04,
+        "z": 2.83
+      },
+      "height": 2.5,
+      "thickness": 0.2,
+      "openingIds": [],
+      "state": "existing"
+    },
+    {
+      "id": "wall_8ba66920c268",
+      "roomId": "room_1213856c9b5b",
+      "a": {
+        "x": 10.04,
+        "z": 2.83
+      },
+      "b": {
+        "x": 6.47000027,
+        "z": 2.83
+      },
+      "height": 2.5,
+      "thickness": 0.2,
+      "openingIds": [],
+      "state": "existing"
+    },
+    {
+      "id": "wall_435b793ecd7b",
+      "roomId": "room_1213856c9b5b",
+      "a": {
+        "x": 6.47000027,
+        "z": 2.83
+      },
+      "b": {
+        "x": 6.47000027,
+        "z": 5.83
+      },
+      "height": 2.5,
+      "thickness": 0.2,
+      "openingIds": [],
+      "state": "existing"
+    },
+    {
+      "id": "wall_52b6e490953f",
+      "roomId": "room_1213856c9b5b",
+      "a": {
+        "x": 6.47000027,
+        "z": 5.83
+      },
+      "b": {
+        "x": 0.0,
+        "z": 5.83
+      },
+      "height": 2.5,
+      "thickness": 0.2,
+      "openingIds": [],
+      "state": "existing"
+    },
+    {
+      "id": "wall_67970feed38d",
+      "roomId": "room_1213856c9b5b",
+      "a": {
+        "x": 0.0,
+        "z": 5.83
+      },
+      "b": {
+        "x": 0.0,
+        "z": 0.0
+      },
+      "height": 2.5,
+      "thickness": 0.2,
+      "openingIds": [],
+      "state": "existing"
+    }
+  ],
+  "openings": [],
+  "objects": [],
+  "lights": [],
+  "materialOverrides": [],
+  "variants": [
+    {
+      "id": "variant_57c5bb02b500",
+      "name": "Вариант 1",
+      "objectStates": []
+    }
+  ],
+  "activeVariantId": "variant_57c5bb02b500",
+  "alignments": [
+    {
+      "platform": "quest",
+      "anchorId": "5ec1b8aa-3ea3-304e-4b28-c1f69646c0f5",
+      "offset": {
+        "x": -6.030281,
+        "y": 1.27330422E-05,
+        "z": -5.945113
+      },
+      "rotationY": -6.868683,
+      "quality": 46,
+      "offsetFrame": "anchor",
+      "alignedBy": "manual",
+      "alignedAt": "2026-12-09T15:01:54.1044280Z"
+    }
+  ],
+  "spaceSnapshots": [
+    {
+      "id": "fbeea1caaad44d29a7479a9e205af4a1",
+      "capturedAt": "2026-12-09T13:53:06.549262Z",
+      "planes": [
+        {
+          "id": "fbeea1ca_floor_00",
+          "kind": "floor",
+          "center": {
+            "x": 5.027754,
+            "y": -1.28746033E-05,
+            "z": 2.93897915
+          },
+          "rotationY": 90.62991,
+          "size": {
+            "width": 5.88305569,
+            "height": 10.2204552
+          }
+        },
+        {
+          "id": "fbeea1ca_wall_00",
+          "kind": "wall",
+          "center": {
+            "x": 4.637893,
+            "y": 1.24832869,
+            "z": 5.68597746
+          },
+          "rotationY": 181.579468,
+          "size": {
+            "width": 3.81690979,
+            "height": 2.47670817
+          }
+        },
+        {
+          "id": "fbeea1ca_wall_01",
+          "kind": "wall",
+          "center": {
+            "x": 2.72879124,
+            "y": 1.23686314,
+            "z": 5.53572
+          },
+          "rotationY": 90.4324341,
+          "size": {
+            "width": 0.404777765,
+            "height": 2.476708
+          }
+        },
+        {
+          "id": "fbeea1ca_wall_02",
+          "kind": "wall",
+          "center": {
+            "x": 10.1216078,
+            "y": 1.261091,
+            "z": 1.42303574
+          },
+          "rotationY": 270.64093,
+          "size": {
+            "width": 2.96412063,
+            "height": 2.476708
+          }
+        },
+        {
+          "id": "fbeea1ca_ceiling_00",
+          "kind": "ceiling",
+          "center": {
+            "x": 5.06584835,
+            "y": 2.4766953,
+            "z": 2.94082332
+          },
+          "rotationY": 91.3837,
+          "size": {
+            "width": 5.79181862,
+            "height": 10.2205009
+          }
+        },
+        {
+          "id": "fbeea1ca_wall_03",
+          "kind": "wall",
+          "center": {
+            "x": 8.33236,
+            "y": 1.25692654,
+            "z": 2.924325
+          },
+          "rotationY": 180.56572,
+          "size": {
+            "width": 3.61227512,
+            "height": 2.476708
+          }
+        },
+        {
+          "id": "fbeea1ca_wall_04",
+          "kind": "wall",
+          "center": {
+            "x": 4.9972806,
+            "y": 1.2271595,
+            "z": 0.0556731075
+          },
+          "rotationY": 1.26864624,
+          "size": {
+            "width": 10.220521,
+            "height": 2.47670865
+          }
+        },
+        {
+          "id": "fbeea1ca_wall_05",
+          "kind": "wall",
+          "center": {
+            "x": 0.8699,
+            "y": 1.2280457,
+            "z": 5.92559433
+          },
+          "rotationY": 180.5002,
+          "size": {
+            "width": 1.68724608,
+            "height": 2.476708
+          }
+        },
+        {
+          "id": "fbeea1ca_wall_06",
+          "kind": "wall",
+          "center": {
+            "x": -0.0433025956,
+            "y": 1.21089315,
+            "z": 3.05122924
+          },
+          "rotationY": 91.38458,
+          "size": {
+            "width": 5.7658,
+            "height": 2.476708
+          }
+        },
+        {
+          "id": "fbeea1ca_wall_07",
+          "kind": "wall",
+          "center": {
+            "x": 2.217355,
+            "y": 1.23323631,
+            "z": 5.33326435
+          },
+          "rotationY": 179.9386,
+          "size": {
+            "width": 1.01936793,
+            "height": 2.476708
+          }
+        },
+        {
+          "id": "fbeea1ca_wall_08",
+          "kind": "wall",
+          "center": {
+            "x": 1.71071541,
+            "y": 1.231573,
+            "z": 5.62547
+          },
+          "rotationY": 270.5511,
+          "size": {
+            "width": 0.5855387,
+            "height": 2.476708
+          }
+        },
+        {
+          "id": "fbeea1ca_door_00",
+          "kind": "door",
+          "center": {
+            "x": -0.0679962039,
+            "y": 1.01103938,
+            "z": 1.92902386
+          },
+          "rotationY": 91.38327,
+          "size": {
+            "width": 0.9026618,
+            "height": 2.10883737
+          },
+          "parentPlaneId": "fbeea1ca_wall_06"
+        },
+        {
+          "id": "fbeea1ca_window_00",
+          "kind": "window",
+          "center": {
+            "x": 7.817086,
+            "y": 1.60456824,
+            "z": 2.92849827
+          },
+          "rotationY": 180.570679,
+          "size": {
+            "width": 0.7987225,
+            "height": 1.79999948
+          },
+          "parentPlaneId": "fbeea1ca_wall_03"
+        },
+        {
+          "id": "fbeea1ca_window_01",
+          "kind": "window",
+          "center": {
+            "x": 9.611361,
+            "y": 1.61455452,
+            "z": 2.910653
+          },
+          "rotationY": 180.5697,
+          "size": {
+            "width": 0.95176506,
+            "height": 1.8
+          },
+          "parentPlaneId": "fbeea1ca_wall_03"
+        },
+        {
+          "id": "fbeea1ca_window_02",
+          "kind": "window",
+          "center": {
+            "x": 8.675968,
+            "y": 1.60934329,
+            "z": 2.919967
+          },
+          "rotationY": 180.570267,
+          "size": {
+            "width": 0.8191328,
+            "height": 1.79999983
+          },
+          "parentPlaneId": "fbeea1ca_wall_03"
+        },
+        {
+          "id": "fbeea1ca_window_03",
+          "kind": "window",
+          "center": {
+            "x": 6.952563,
+            "y": 1.59986281,
+            "z": 2.937098
+          },
+          "rotationY": 180.571045,
+          "size": {
+            "width": 0.830381632,
+            "height": 1.8
+          },
+          "parentPlaneId": "fbeea1ca_wall_03"
+        },
+        {
+          "id": "fbeea1ca_window_04",
+          "kind": "window",
+          "center": {
+            "x": 10.1176214,
+            "y": 1.66060627,
+            "z": 1.18848872
+          },
+          "rotationY": 270.64502,
+          "size": {
+            "width": 2.30000043,
+            "height": 1.50000012
+          },
+          "parentPlaneId": "fbeea1ca_wall_02"
+        }
+      ],
+      "volumes": [
+        {
+          "id": "fbeea1ca_volume_00",
+          "label": "table",
+          "center": {
+            "x": 7.700506,
+            "y": 0.360614926,
+            "z": 3.83715725
+          },
+          "rotationY": 270.571777,
+          "size": {
+            "x": 0.425367832,
+            "y": 0.7033484,
+            "z": 0.355854273
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_01",
+          "label": "screen",
+          "center": {
+            "x": 5.79967976,
+            "y": 1.06802011,
+            "z": 5.515625
+          },
+          "rotationY": 176.564453,
+          "size": {
+            "x": 0.684920549,
+            "y": 0.397421837,
+            "z": 0.141437769
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_02",
+          "label": "screen",
+          "center": {
+            "x": 0.9023187,
+            "y": 1.31393075,
+            "z": 5.414758
+          },
+          "rotationY": 180.675385,
+          "size": {
+            "x": 1.468317,
+            "y": 0.839282036,
+            "z": 0.110000014
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_03",
+          "label": "screen",
+          "center": {
+            "x": 3.65726256,
+            "y": 1.05839634,
+            "z": 0.180300891
+          },
+          "rotationY": 347.791046,
+          "size": {
+            "x": 0.7882223,
+            "y": 0.35154295,
+            "z": 0.110000134
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_04",
+          "label": "table",
+          "center": {
+            "x": 7.31433725,
+            "y": 0.6617669,
+            "z": 0.3091929
+          },
+          "rotationY": 1.29299927,
+          "size": {
+            "x": 0.8143616,
+            "y": 0.230457783,
+            "z": 0.604709148
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_05",
+          "label": "table",
+          "center": {
+            "x": 3.983049,
+            "y": 0.390811622,
+            "z": 0.381900251
+          },
+          "rotationY": 1.282074,
+          "size": {
+            "x": 1.15669918,
+            "y": 0.7748928,
+            "z": 0.5987549
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_06",
+          "label": "table",
+          "center": {
+            "x": 4.406576,
+            "y": 0.381066144,
+            "z": 5.36583662
+          },
+          "rotationY": 181.563477,
+          "size": {
+            "x": 2.83792043,
+            "y": 0.7681701,
+            "z": 0.6546474
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_07",
+          "label": "storage",
+          "center": {
+            "x": 1.74396062,
+            "y": 0.49277395,
+            "z": 0.5865537
+          },
+          "rotationY": 1.29266357,
+          "size": {
+            "x": 0.513160944,
+            "y": 1.05849493,
+            "z": 0.905277252
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_08",
+          "label": "table",
+          "center": {
+            "x": 2.64574528,
+            "y": 0.0311164856,
+            "z": 0.3927777
+          },
+          "rotationY": 1.2819519,
+          "size": {
+            "x": 0.691319466,
+            "y": 0.02082467,
+            "z": 0.554666042
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_09",
+          "label": "storage",
+          "center": {
+            "x": 2.30473471,
+            "y": 0.486044943,
+            "z": 5.18281174
+          },
+          "rotationY": 179.938187,
+          "size": {
+            "x": 0.464764357,
+            "y": 1.00334811,
+            "z": 0.304965258
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_10",
+          "label": "storage",
+          "center": {
+            "x": 7.97891235,
+            "y": 1.41546512,
+            "z": 0.513472557
+          },
+          "rotationY": 321.49585,
+          "size": {
+            "x": 0.5475397,
+            "y": 1.29757977,
+            "z": 0.335292816
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_11",
+          "label": "storage",
+          "center": {
+            "x": 1.25042081,
+            "y": 1.03758764,
+            "z": 0.336764485
+          },
+          "rotationY": 1.28210449,
+          "size": {
+            "x": 0.5552192,
+            "y": 1.95000041,
+            "z": 0.387958527
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_12",
+          "label": "table",
+          "center": {
+            "x": 9.237754,
+            "y": 0.416414827,
+            "z": 0.2877224
+          },
+          "rotationY": 1.29241943,
+          "size": {
+            "x": 1.37043357,
+            "y": 0.7187309,
+            "z": 0.6484418
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_13",
+          "label": "storage",
+          "center": {
+            "x": 1.4596045,
+            "y": 0.333129376,
+            "z": 5.65516663
+          },
+          "rotationY": 180.499954,
+          "size": {
+            "x": 0.5110841,
+            "y": 0.7033484,
+            "z": 0.535628557
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_14",
+          "label": "table",
+          "center": {
+            "x": 1.23838425,
+            "y": 0.3700255,
+            "z": 3.82477713
+          },
+          "rotationY": 91.3829346,
+          "size": {
+            "x": 2.3105166,
+            "y": 0.794091,
+            "z": 0.8675909
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_15",
+          "label": "table",
+          "center": {
+            "x": 6.1799984,
+            "y": 0.382533938,
+            "z": 4.526506
+          },
+          "rotationY": 270.402863,
+          "size": {
+            "x": 1.58004594,
+            "y": 0.7577153,
+            "z": 0.7190337
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_16",
+          "label": "couch",
+          "center": {
+            "x": 7.014779,
+            "y": 0.3873146,
+            "z": 2.52885818
+          },
+          "rotationY": 180.571716,
+          "size": {
+            "x": 0.8421848,
+            "y": 0.774412751,
+            "z": 0.820235252
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_17",
+          "label": "table",
+          "center": {
+            "x": 5.91014671,
+            "y": 0.384116948,
+            "z": 0.331371248
+          },
+          "rotationY": 1.28128052,
+          "size": {
+            "x": 1.98908615,
+            "y": 0.755300045,
+            "z": 0.583744049
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_18",
+          "label": "couch",
+          "center": {
+            "x": 8.942656,
+            "y": 0.386954784,
+            "z": 2.40748858
+          },
+          "rotationY": 180.57193,
+          "size": {
+            "x": 2.38644457,
+            "y": 0.7533488,
+            "z": 1.02432489
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_19",
+          "label": "table",
+          "center": {
+            "x": 3.226448,
+            "y": 0.3828135,
+            "z": 4.308983
+          },
+          "rotationY": 91.56381,
+          "size": {
+            "x": 2.50822449,
+            "y": 0.7933893,
+            "z": 0.9270828
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_20",
+          "label": "screen",
+          "center": {
+            "x": 4.64832926,
+            "y": 1.05000544,
+            "z": 5.51808262
+          },
+          "rotationY": 176.5648,
+          "size": {
+            "x": 0.624163866,
+            "y": 0.384431839,
+            "z": 0.185252517
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_21",
+          "label": "screen",
+          "center": {
+            "x": 3.03682256,
+            "y": 1.05508983,
+            "z": 4.97308064
+          },
+          "rotationY": 196.565109,
+          "size": {
+            "x": 0.3970493,
+            "y": 0.375248432,
+            "z": 1.23592985
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_22",
+          "label": "screen",
+          "center": {
+            "x": 6.00654125,
+            "y": 1.04905307,
+            "z": 0.195901036
+          },
+          "rotationY": 11.5380554,
+          "size": {
+            "x": 0.6592777,
+            "y": 0.387291431,
+            "z": 0.11000061
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_23",
+          "label": "screen",
+          "center": {
+            "x": 4.742949,
+            "y": 1.00839186,
+            "z": 0.218031034
+          },
+          "rotationY": 14.0975037,
+          "size": {
+            "x": 0.5723641,
+            "y": 0.3624649,
+            "z": 0.110000134
+          }
+        },
+        {
+          "id": "fbeea1ca_volume_24",
+          "label": "screen",
+          "center": {
+            "x": 7.05267525,
+            "y": 1.05315948,
+            "z": 0.221812516
+          },
+          "rotationY": 355.460571,
+          "size": {
+            "x": 0.634716868,
+            "y": 0.3872137,
+            "z": 0.110000134
+          }
+        }
+      ],
+      "floorHeight": -1.28746033E-05,
+      "floorBoundary": [
+        {
+          "x": 6.54578161,
+          "z": 5.63337
+        },
+        {
+          "x": 2.73032236,
+          "z": 5.73857737
+        },
+        {
+          "x": 2.7272675,
+          "z": 5.333811
+        },
+        {
+          "x": 1.70789981,
+          "z": 5.33271837
+        },
+        {
+          "x": 1.71353137,
+          "z": 5.91823
+        },
+        {
+          "x": 0.0263500214,
+          "z": 5.932959
+        },
+        {
+          "x": -0.112970427,
+          "z": 0.168841928
+        },
+        {
+          "x": 10.1050463,
+          "z": -0.0574415028
+        },
+        {
+          "x": 10.1382027,
+          "z": 2.906494
+        },
+        {
+          "x": 6.526104,
+          "z": 2.94216
+        }
+      ],
+      "roomHeight": 2.47670817,
+      "quality": 46,
+      "frame": "project",
+      "alignedBy": "auto",
+      "createdBy": "A-09 transfer VR->MR",
+      "alignment": {
+        "platform": "quest",
+        "anchorId": "3a0a4ea1-68ea-9e59-0f83-b873b88507ef",
+        "offset": {
+          "x": -5.041593,
+          "y": -2.2649765E-05,
+          "z": -2.79476547
+        },
+        "rotationY": 4.24966049,
+        "quality": 46,
+        "offsetFrame": "anchor",
+        "alignedBy": "auto",
+        "alignedAt": "2026-12-09T13:53:06.528612Z"
+      }
+    }
+  ],
+  "comparisonResults": []
+}

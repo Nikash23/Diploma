@@ -43,8 +43,10 @@ namespace XrInterior.ProjectData
             return project;
         }
         /// <summary>
-        /// Создаёт проект из снимка сканирования (FR-007). Заглушка B-03:
-        /// проект с источником Scan, снимок кладётся в SpaceSnapshots, геометрия пока не строится.
+        /// Создаёт проект из снимка сканирования (B-03, FR-007, FR-211): источник Scan, снимок кладётся
+        /// в SpaceSnapshots, по нему строятся помещение, стены, двери и окна (ScanRoomBuilder, всё «существующее»).
+        /// Если по снимку построить помещение нельзя (нет контура и плоскости пола), проект создаётся без геометрии,
+        /// причина - в LastScanBuild.Warnings.
         /// </summary>
         public Project CreateFromScan(string name, SpaceSnapshot snapshot)
         {
@@ -53,12 +55,19 @@ namespace XrInterior.ProjectData
             var project = Create(name, ProjectSource.Scan);
             project.SpaceSnapshots.Add(snapshot);
 
-            // TODO B-03: построить Room/Wall/Opening по snapshot.FloorBoundary и snapshot.Planes
-            // (стены по рёбрам контура со сдвигом наружу на Thickness/2, проёмы по ParentPlaneId).
+            LastScanBuild = ScanRoomBuilder.Build(snapshot);
+            if (LastScanBuild.Room != null)
+            {
+                new BuildRoomFromScanCommand(LastScanBuild, false).Execute(project);   // новый проект: истории отмены ещё нет
+                MarkChanged();   // кто уже нарисовал пустой проект, перерисует его с помещением
+            }
 
             Save();
             return project;
         }
+
+        /// <summary>Что получилось при последнем CreateFromScan (сводка и замечания), или null.</summary>
+        public ScanBuildResult LastScanBuild { get; private set; }
 
         public Project Load(string projectId)
         {
