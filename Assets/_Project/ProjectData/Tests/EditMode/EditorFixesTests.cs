@@ -174,6 +174,7 @@ namespace XrInterior.ProjectData.Tests
         {
             _tools.Reality = new AlwaysBlocked();
             _tools.BlockOnReality = true;
+            _tools.ConfirmOnReality = false;   // строгий запрет: действие отклоняется
 
             ToolResult r = _tools.AddFromCatalog("chair");
 
@@ -186,6 +187,7 @@ namespace XrInterior.ProjectData.Tests
         {
             _tools.Reality = new AlwaysBlocked();
             _tools.BlockOnReality = true;
+            _tools.ConfirmOnReality = false;   // строгий запрет: действие отклоняется
 
             ToolResult r = _tools.AddFromCatalog("picture");
 
@@ -204,6 +206,7 @@ namespace XrInterior.ProjectData.Tests
 
             _tools.Reality = new BlockedDisc { X = ux, Z = uz, Radius = 1.0f };
             _tools.BlockOnReality = true;
+            _tools.ConfirmOnReality = false;   // строгий запрет: действие отклоняется
 
             ToolResult r = _tools.AddFromCatalog("chair");
 
@@ -217,6 +220,7 @@ namespace XrInterior.ProjectData.Tests
         {
             // Запрет касается только реальных объектов: огромный предмет без места всё равно ставится (красным).
             _tools.BlockOnReality = true;
+            _tools.ConfirmOnReality = false;   // строгий запрет: действие отклоняется
 
             ToolResult r = _tools.AddFromCatalog("giant");
 
@@ -288,6 +292,7 @@ namespace XrInterior.ProjectData.Tests
             float x = Find(id).Position.X;
             _tools.Reality = new AlwaysBlocked();
             _tools.BlockOnReality = true;
+            _tools.ConfirmOnReality = false;   // строгий запрет: действие отклоняется
 
             ToolResult r = _tools.MoveTo(id, new PlanPoint(x + 1f, Find(id).Position.Z));
 

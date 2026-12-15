@@ -471,6 +471,7 @@ namespace XrInterior.ProjectData.Tests
             GroupOfThree();
             _tools.Reality = new AlwaysBlocked();
             _tools.BlockOnReality = true;
+            _tools.ConfirmOnReality = false;   // строгий запрет: действие отклоняется
             Assert.IsFalse(_tools.MoveBy("c1", 0f, 0.5f).Success);
             AreClose(_cz, Find("c1").Position.Z, "группа на месте");
         }

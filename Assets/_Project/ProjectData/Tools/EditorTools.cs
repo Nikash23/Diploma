@@ -7,8 +7,8 @@
 //    и не меняет сторону стены сам по себе;
 //  - пересечения (со стенами, предметами и реальной геометрией) не мешают действию: они возвращаются как
 //    предупреждение, а предмет подсвечивается красным. Запрет подтверждения размещения в реальном объекте
-//    (FR-207) включается свойством BlockOnReality. Отдельного шага «Подтвердить» нет: подтверждение - это само
-//    действие (отпустить предмет, нажать кнопку), поэтому при BlockOnReality такие действия отклоняются;
+//    (FR-207) включается свойством BlockOnReality. По умолчанию (ConfirmOnReality) действие выполняется, предмет
+//    красный, и пользователя спрашивают «Оставить здесь / Вернуть»; без ConfirmOnReality действие отклоняется;
 //  - предмет при добавлении появляется в свободном месте, а если его нет - в пересечении, красным.
 //    При BlockOnReality пересечение с реальным объектом не допускается: если места без него нет, добавление отклоняется;
 //  - предмет поворачивается шагом из SnapSettings (15°), стена - на 90°; предметы на стене не вращаются;
@@ -30,9 +30,21 @@ namespace XrInterior.ProjectData
         /// <summary>Id созданного объекта или стены (для добавления и дублирования).</summary>
         public string ObjectId { get; private set; }
 
+        /// <summary>
+        /// Действие выполнено, но предмет оказался внутри реального объекта (FR-207, режим «подтверждение»):
+        /// интерфейс должен спросить «Оставить здесь / Вернуть». «Вернуть» - это обычная отмена (Undo).
+        /// </summary>
+        public bool NeedsConfirmation { get; private set; }
+
         public static ToolResult Ok(string message, string warning = null, string objectId = null)
         {
             return new ToolResult { Success = true, Message = message, Warning = warning, ObjectId = objectId };
+        }
+
+        /// <summary>Выполнено, но требует подтверждения пользователя (предмет внутри реального объекта).</summary>
+        public static ToolResult Confirm(string message, string warning, string objectId = null)
+        {
+            return new ToolResult { Success = true, Message = message, Warning = warning, ObjectId = objectId, NeedsConfirmation = true };
         }
 
         public static ToolResult Fail(string message)
@@ -77,6 +89,31 @@ namespace XrInterior.ProjectData
         /// true: такое действие отклоняется (запрет подтверждения по FR-207).
         /// </summary>
         public bool BlockOnReality { get; set; }
+
+        /// <summary>
+        /// Как действует BlockOnReality (ТЗ 13.2 п. 5: «блокируется либо явно требует подтверждения»).
+        /// true (по умолчанию): действие выполняется, предмет становится красным, а результат просит подтверждения
+        /// (ToolResult.NeedsConfirmation): «Оставить здесь» или «Вернуть» (отмена). Предмет не «отскакивает».
+        /// false: действие отклоняется, предмет остаётся на прежнем месте.
+        /// </summary>
+        public bool ConfirmOnReality { get; set; } = true;
+
+        // Действие с пересечением реального объекта отклоняется (строгий запрет).
+        private bool Refuses(CollisionReport report)
+        {
+            return BlockOnReality && !ConfirmOnReality && report.HasBlocking;
+        }
+
+        // Действие выполнено, но нужно подтверждение.
+        private bool AsksConfirm(CollisionReport report)
+        {
+            return BlockOnReality && ConfirmOnReality && report.HasBlocking;
+        }
+
+        private static string ConfirmText(CollisionReport report)
+        {
+            return "Предмет внутри реального объекта (" + report.BlockingSummary + "). Оставить здесь или вернуть?";
+        }
 
         public EditorTools(IProjectService projects, ICommandService commands, ICatalogService catalog,
             SnapSettings snap = null)
@@ -135,6 +172,7 @@ namespace XrInterior.ProjectData
 
             PlacementResult chosen = null;
             PlacementResult firstValid = null;      // запасной вариант: первое место, где нет запрета FR-207
+            PlacementResult firstAny = null;        // в режиме подтверждения: хоть какое-то место (спросим пользователя)
             bool anyCandidate = candidates.Count > 0;
             int checkedCount = 0;
             foreach (Candidate2 c in candidates)
@@ -142,14 +180,16 @@ namespace XrInterior.ProjectData
                 CollisionReport probe = CollisionService.Check(p, item, c.Placement, _catalog, Reality, floor);
                 if (!probe.HasCollisions) { chosen = c.Placement; break; }
                 if (firstValid == null && !(BlockOnReality && probe.HasBlocking)) firstValid = c.Placement;
+                if (firstAny == null) firstAny = c.Placement;
                 if (++checkedCount >= 600) break;
             }
             if (chosen == null) chosen = firstValid;
+            if (chosen == null && BlockOnReality && ConfirmOnReality) chosen = firstAny;
 
             if (chosen == null)
             {
                 if (item.Placement == PlacementRule.Wall)
-                    return ToolResult.Fail(anyCandidate && BlockOnReality
+                    return ToolResult.Fail(anyCandidate && BlockOnReality && !ConfirmOnReality
                         ? "Нельзя поставить «" + item.Name + "»: на стенах нет места вне реальных объектов."
                         : "Для «" + item.Name + "» нет подходящего места на стенах.");
 
@@ -166,12 +206,15 @@ namespace XrInterior.ProjectData
 
             // Пересечения считаем ДО добавления, иначе предмет «пересечётся» сам с собой.
             CollisionReport report = CollisionService.Check(p, item, chosen, _catalog, Reality, floor);
-            if (BlockOnReality && report.HasBlocking)
+            if (Refuses(report))
                 return ToolResult.Fail("Нельзя поставить «" + item.Name + "»: нет места вне реальных объектов ("
                     + report.BlockingSummary + ").");
             PlacedObject created = PlacementService.CreateObject(item, chosen);
             string error = Exec(new AddObjectCommand(created, "Поставить: " + item.Name));
             if (error != null) return ToolResult.Fail("Не удалось поставить: " + error);
+            if (AsksConfirm(report))
+                return ToolResult.Confirm("Поставлено: " + item.Name + ". Свободного места вне реальных объектов нет.",
+                    ConfirmText(report), created.Id);
 
             return ToolResult.Ok("Поставлено: " + item.Name + (chosen.WallId != null ? " (на стене)." : "."),
                 report.HasCollisions ? report.Summary : null, created.Id);
@@ -301,10 +344,11 @@ namespace XrInterior.ProjectData
 
             PlacedObject candidate = Clone(obj, placement.Position, newRotation);
             CollisionReport report = CollisionService.CheckObject(p, candidate, _catalog, Reality, floor);
-            if (BlockOnReality && report.HasBlocking) return ToolResult.Fail("Нельзя переместить: " + report.BlockingSummary);
+            if (Refuses(report)) return ToolResult.Fail("Нельзя переместить: " + report.BlockingSummary);
 
             _commands.Execute(new SetObjectTransformCommand(obj.Id, candidate.Position, candidate.Rotation,
                 obj.Scale, "Переместить: " + item.Name));
+            if (AsksConfirm(report)) return ToolResult.Confirm("Перемещено: " + item.Name + ".", ConfirmText(report), obj.Id);
             return ToolResult.Ok("Перемещено: " + item.Name + ".", report.HasCollisions ? report.Summary : null);
         }
 
@@ -469,10 +513,11 @@ namespace XrInterior.ProjectData
             PlacedObject candidate = Clone(obj, obj.Position, new Vec3(obj.Rotation.X, yaw, obj.Rotation.Z));
             int floor = FloorOf(p);
             CollisionReport report = CollisionService.CheckObject(p, candidate, _catalog, Reality, floor);
-            if (BlockOnReality && report.HasBlocking) return ToolResult.Fail("Нельзя повернуть: " + report.BlockingSummary);
+            if (Refuses(report)) return ToolResult.Fail("Нельзя повернуть: " + report.BlockingSummary);
 
             _commands.Execute(new SetObjectTransformCommand(obj.Id, obj.Position, candidate.Rotation,
                 obj.Scale, "Повернуть: " + item.Name));
+            if (AsksConfirm(report)) return ToolResult.Confirm("Повёрнуто: " + item.Name + ".", ConfirmText(report), obj.Id);
             return ToolResult.Ok("Повёрнуто: " + item.Name + " (" + yaw.ToString("0.#") + "°).",
                 report.HasCollisions ? report.Summary : null);
         }
@@ -557,9 +602,10 @@ namespace XrInterior.ProjectData
 
             int floor = FloorOf(p);
             CollisionReport report = CollisionService.CheckObject(p, candidate, _catalog, Reality, floor);
-            if (BlockOnReality && report.HasBlocking) return ToolResult.Fail("Нельзя дублировать: " + report.BlockingSummary);
+            if (Refuses(report)) return ToolResult.Fail("Нельзя дублировать: " + report.BlockingSummary);
 
             _commands.Execute(command);
+            if (AsksConfirm(report)) return ToolResult.Confirm("Создана копия: " + item.Name + ".", ConfirmText(report), command.NewObjectId);
             return ToolResult.Ok("Создана копия: " + item.Name + ".",
                 report.HasCollisions ? report.Summary : null, command.NewObjectId);
         }

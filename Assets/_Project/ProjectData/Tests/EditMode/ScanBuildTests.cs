@@ -29,7 +29,7 @@ namespace XrInterior.ProjectData.Tests
 
         private static SpaceSnapshot RealScan()
         {
-            string path = Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/scan_test_room_2026-12-09.json");
+            string path = Path.Combine(Application.dataPath, "_Project/ProjectData/Resources/scan_test_room.json");
             Project p = ProjectSerializer.FromJson(File.ReadAllText(path));
             Assert.AreEqual(1, p.SpaceSnapshots.Count);
             return p.SpaceSnapshots[0];

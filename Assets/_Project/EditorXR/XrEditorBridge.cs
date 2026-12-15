@@ -219,7 +219,7 @@ namespace XrInterior.EditorXR
 
             // Основную стену комнаты можно только выбрать (и покрасить), добавленную перегородку ещё и переносить.
             // Стену заблокированного слоя (B-13) не берём в руку, выбрать её тоже нельзя.
-            bool editable = _preview.IsEditable(id);
+            bool editable = _preview.IsEditable(id) && !_preview.IsGhost(id);   // в MR невидимую стену не берём
             if (WallPlacement.IsRoomBoundaryWall(_preview.Projects.Current, w) || !editable)
             {
                 XRSimpleInteractable pick = root.AddComponent<XRSimpleInteractable>();
@@ -228,6 +228,7 @@ namespace XrInterior.EditorXR
                 pick.selectEntered.AddListener(args =>
                 {
                     if (TryMeasure(args)) return;
+                    if (_preview.IsGhost(id)) { _preview.Status = "В режиме MR стена невидима: её можно только измерять."; return; }
                     if (!_preview.IsEditable(id)) { _preview.Status = "Стену нельзя выбрать: " + _preview.LockReason(id); return; }
                     LogRay("основная стена " + id + " выбрана лучом");
                     _preview.Selection.Select(id);
@@ -434,7 +435,7 @@ namespace XrInterior.EditorXR
 
         private void Report(ToolResult r)
         {
-            _preview.Status = r.Message + (r.Warning != null ? " Красный: " + r.Warning : "");
+            _preview.ShowResult(r);   // при пересечении с реальным объектом редактор спросит «Оставить / Вернуть»
         }
 
         private string NameOf(string objectId)

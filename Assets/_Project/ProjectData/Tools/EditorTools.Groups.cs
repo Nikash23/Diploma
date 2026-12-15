@@ -201,8 +201,8 @@ namespace XrInterior.ProjectData
                 if (!InsideRoom(p, floor, m.Position.X, m.Position.Z))
                     return ToolResult.Fail(failPrefix + ": предмет «" + NameOf(m) + "» окажется за стенами помещения.");
 
-            string warning;
-            string blocking = CheckGroupCollisions(p, members, moved, out warning);
+            string warning, realityHit;
+            string blocking = CheckGroupCollisions(p, members, moved, out warning, out realityHit);
             if (blocking != null) return ToolResult.Fail(failPrefix + ": " + blocking);
 
             var commands = new List<ICommand>();
@@ -210,6 +210,8 @@ namespace XrInterior.ProjectData
                 commands.Add(new SetObjectTransformCommand(members[i].Id, moved[i].Position, moved[i].Rotation, members[i].Scale));
             string error = Exec(new CompositeCommand(commandName, commands));
             if (error != null) return ToolResult.Fail(failPrefix + ": " + error);
+            if (realityHit != null)
+                return ToolResult.Confirm(okMessage, "Группа внутри реального объекта (" + realityHit + "). Оставить здесь или вернуть?");
             return ToolResult.Ok(okMessage, warning);
         }
 
@@ -293,7 +295,16 @@ namespace XrInterior.ProjectData
         // Возвращает текст запрета (FR-207, если он включён) или null; предупреждение - в warning.
         private string CheckGroupCollisions(Project p, List<PlacedObject> members, List<PlacedObject> moved, out string warning)
         {
+            string realityHit;
+            return CheckGroupCollisions(p, members, moved, out warning, out realityHit);
+        }
+
+        // realityHit - в режиме подтверждения: какой предмет группы внутри реального объекта (null - никакой).
+        private string CheckGroupCollisions(Project p, List<PlacedObject> members, List<PlacedObject> moved,
+            out string warning, out string realityHit)
+        {
             warning = null;
+            realityHit = null;
             var memberIds = new HashSet<string>();
             foreach (PlacedObject m in members) memberIds.Add(m.Id);
             var movedIds = new HashSet<string>();
@@ -315,7 +326,11 @@ namespace XrInterior.ProjectData
                 {
                     // Предметы одной группы друг другу не мешают (их расставили так нарочно).
                     if (c.Kind == CollisionKind.Object && c.OtherId != null && movedIds.Contains(c.OtherId)) continue;
-                    if (BlockOnReality && c.IsBlocking) return "«" + NameOf(m) + "»: " + c.Message;
+                    if (BlockOnReality && c.IsBlocking)
+                    {
+                        if (!ConfirmOnReality) return "«" + NameOf(m) + "»: " + c.Message;
+                        realityHit = "«" + NameOf(m) + "»: " + c.Message;
+                    }
                     hasOther = true;
                 }
                 if (hasOther) warnings.Add("«" + NameOf(m) + "» пересекается");

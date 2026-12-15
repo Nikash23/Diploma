@@ -1,20 +1,35 @@
-// Помещение по скану в предпросмотре (B-03, FR-211): раздел «Помещение по скану» на вкладке «Проект».
-// Логика - в ScanRoomBuilder (сборка ProjectData, без Unity); здесь кнопки и подтверждение.
+// Помещение по скану (B-03, FR-211): раздел «Помещение по скану» на вкладке «Ещё» и сканирование для мастера
+// «Новый проект». Логика построения - в ScanRoomBuilder (сборка ProjectData, без Unity).
 //
-// Без шлема снимка нет, поэтому есть кнопка «Загрузить пример скана»: настоящий скан тестовой комнаты от A
-// (Samples/scan_test_room_2026-12-09.json). В MR снимок кладёт сервис A, а CreateFromScan строит помещение сам.
+// Откуда берётся снимок:
+//  - в шлеме - настоящий скан комнаты через сервис A (ScanSource: MRUK + SpaceSnapshotBuilder,
+//    подключает Assets/_Project/Integration/RealityBridge.cs);
+//  - в редакторе Unity без шлема - пример: настоящий скан тестовой комнаты от A (Resources/scan_test_room.json).
+// В сборке без сканера пример не предлагается: заглушки в шлеме не показываем.
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using UnityEngine;
 
 namespace XrInterior.ProjectData.UnityIntegration
 {
     public partial class ProjectPreview
     {
-        private const string ScanSampleFile = "_Project/ProjectData/Samples/scan_test_room_2026-12-09.json";
+        private const string ScanSampleResource = "scan_test_room";
         private bool _scanConfirm;
+        private bool _scanning;
+
+        // Предпросмотр «что будет построено» считается один раз на снимок, а не 10 раз в секунду.
+        private ScanBuildResult _scanPreview;
+        private string _scanPreviewId;
+
+        /// <summary>Источник настоящего скана (A). null или недоступен - сканировать нельзя.</summary>
+        public IScanSource ScanSource { get; set; }
+
+        private bool CanScanForReal { get { return ScanSource != null && ScanSource.Available; } }
+
+        /// <summary>Пример скана можно брать только в редакторе Unity (для проверки без шлема).</summary>
+        private static bool SampleAllowed { get { return Application.isEditor; } }
 
         private void AddScanSection(List<MenuBlock> m)
         {
@@ -22,8 +37,22 @@ namespace XrInterior.ProjectData.UnityIntegration
             SpaceSnapshot snapshot = LatestSnapshot(p);
             if (snapshot == null)
             {
-                m.Add(MenuBlock.Label("В проекте нет снимка пространства. В MR он появляется после сканирования комнаты (сервис A). Без шлема можно взять настоящий скан тестовой комнаты."));
-                m.Add(MenuBlock.Button("Загрузить пример скана тестовой комнаты", LoadScanSample));
+                if (_scanning) { m.Add(MenuBlock.Status("Сканирую комнату…")); return; }
+                if (CanScanForReal)
+                {
+                    m.Add(MenuBlock.Label("В проекте нет снимка пространства. Отсканируйте комнату, вокруг которой вы стоите."));
+                    m.Add(MenuBlock.Button("Сканировать комнату", () => CaptureScan(s => AddSnapshot(s, "Скан комнаты"))));
+                }
+                else if (SampleAllowed)
+                {
+                    m.Add(MenuBlock.Label("Сканера здесь нет (редактор Unity). Для проверки можно взять настоящий скан тестовой комнаты от A."));
+                    m.Add(MenuBlock.Button("Загрузить пример скана", () =>
+                    {
+                        SpaceSnapshot sample = LoadSampleSnapshot();
+                        if (sample != null) AddSnapshot(sample, "Загрузить пример скана");
+                    }));
+                }
+                else m.Add(MenuBlock.Label("Сканирование доступно в режиме MR после настройки пространства в шлеме (Space Setup)."));
                 return;
             }
 
@@ -34,10 +63,10 @@ namespace XrInterior.ProjectData.UnityIntegration
                 else if (plane.Kind == SnapshotPlaneKind.Door) doors++;
                 else if (plane.Kind == SnapshotPlaneKind.Window) windows++;
             }
-            m.Add(MenuBlock.Label("Снимок от " + snapshot.CapturedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm") + ", качество " + snapshot.Quality
+            m.Add(MenuBlock.Label("Снимок от " + snapshot.CapturedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
                 + ". В скане: стен " + walls + ", дверей " + doors + ", окон " + windows + ", предметов " + snapshot.Volumes.Count + "."));
 
-            ScanBuildResult preview = ScanRoomBuilder.Build(snapshot);
+            ScanBuildResult preview = ScanPreview(snapshot);
             m.Add(MenuBlock.Status("Будет построено: " + preview.Summary()));
             int shown = 0;
             foreach (string w in preview.Warnings)
@@ -52,7 +81,6 @@ namespace XrInterior.ProjectData.UnityIntegration
                 m.Add(MenuBlock.Button("Построить помещение по скану", () => BuildFromScan(false)));
                 return;
             }
-
             if (!_scanConfirm)
             {
                 m.Add(MenuBlock.Button("Заменить помещение сканом…", () => _scanConfirm = true));
@@ -64,6 +92,44 @@ namespace XrInterior.ProjectData.UnityIntegration
                 MenuBlock.Button("Нет", () => _scanConfirm = false)));
         }
 
+        private ScanBuildResult ScanPreview(SpaceSnapshot snapshot)
+        {
+            if (_scanPreview == null || _scanPreviewId != snapshot.Id)
+            {
+                _scanPreview = ScanRoomBuilder.Build(snapshot);
+                _scanPreviewId = snapshot.Id;
+            }
+            return _scanPreview;
+        }
+
+        /// <summary>Просит у A настоящий скан. done вызывается со снимком; при ошибке - сообщение в статусе.</summary>
+        private void CaptureScan(Action<SpaceSnapshot> done)
+        {
+            if (!CanScanForReal) { _status = "Сканер недоступен."; return; }
+            if (_scanning) return;
+            _scanning = true;
+            _status = "Сканирую комнату… Если шлем попросит, пройдите настройку пространства.";
+            ScanSource.Capture(
+                snapshot => MenuInvoke(() =>
+                {
+                    _scanning = false;
+                    if (snapshot == null) { _status = "Скан пустой."; return; }
+                    done(snapshot);
+                }),
+                error => MenuInvoke(() =>
+                {
+                    _scanning = false;
+                    _status = "Скан не получился: " + error;
+                }));
+        }
+
+        private void AddSnapshot(SpaceSnapshot snapshot, string commandName)
+        {
+            if (!ToolsReady()) return;
+            _commands.Execute(new SetSpaceSnapshotCommand(snapshot, commandName));
+            _status = "Снимок помещения сохранён в проекте. Ниже видно, что по нему будет построено.";
+        }
+
         private static SpaceSnapshot LatestSnapshot(Project p)
         {
             if (p == null || p.SpaceSnapshots == null || p.SpaceSnapshots.Count == 0) return null;
@@ -73,21 +139,21 @@ namespace XrInterior.ProjectData.UnityIntegration
             return latest;
         }
 
-        private void LoadScanSample()
+        // Пример скана из Resources (в сборку попадает, но предлагается только в редакторе).
+        private SpaceSnapshot LoadSampleSnapshot()
         {
-            if (!ToolsReady()) return;
-            string path = Path.Combine(Application.dataPath, ScanSampleFile);
+            TextAsset asset = Resources.Load<TextAsset>(ScanSampleResource);
+            if (asset == null) { _status = "Пример скана не найден в Resources."; return null; }
             try
             {
-                Project sample = ProjectSerializer.FromJson(File.ReadAllText(path));
-                SpaceSnapshot snapshot = LatestSnapshot(sample);
-                if (snapshot == null) { _status = "В файле примера нет снимка."; return; }
-                _commands.Execute(new SetSpaceSnapshotCommand(snapshot, "Загрузить пример скана"));
-                _status = "Пример скана загружен. Ниже видно, что по нему будет построено.";
+                SpaceSnapshot snapshot = LatestSnapshot(ProjectSerializer.FromJson(asset.text));
+                if (snapshot == null) _status = "В примере нет снимка.";
+                return snapshot;
             }
-            catch (Exception ex) when (ex is IOException || ex is ProjectFormatException || ex is UnauthorizedAccessException)
+            catch (ProjectFormatException ex)
             {
-                _status = "Пример скана не загружен: " + ex.Message;
+                _status = "Пример скана не читается: " + ex.Message;
+                return null;
             }
         }
 
