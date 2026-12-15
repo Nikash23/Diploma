@@ -13,7 +13,8 @@ namespace XRInterior.Reality
     ///    коробка становится невидимой, но коллайдер остаётся (за него берёт луч и хват XRI);
     /// 2) под напольным предметом кладётся мягкая тень (квад с материалом XRInterior/OcclusionBlobShadow);
     /// 3) предмет с пересечением (B пишет в имени «[пересечение]») подкрашивается красным.
-    /// Если префаба нет, остаётся коробка B (с тенью). Код B не меняется.
+    /// Если префаба нет, остаётся коробка B (с тенью). Если модель уже поставил редактор B (B-08), здесь только тень.
+    /// Код B не меняется.
     /// Префаб: корень без поворота и масштаба, перед мебели смотрит в +Z (от стены в комнату), без коллайдеров.
     /// </summary>
     public class FurnitureModelSkin : MonoBehaviour
@@ -71,7 +72,9 @@ namespace XRInterior.Reality
             Vector3 center = body.localPosition;   // центр коробки предмета в координатах корня
             Vector3 size = body.localScale;        // размер из каталога
 
-            GameObject prefab = useModels ? LoadPrefab(item.PrefabKey) : null;
+            // Редактор B (B-08) сам ставит модель напольной мебели («Модель»): тогда только тень.
+            bool hasModelFromB = root.transform.Find("Модель") != null;
+            GameObject prefab = useModels && !hasModelFromB ? LoadPrefab(item.PrefabKey) : null;
             if (prefab != null)
             {
                 GameObject model = Instantiate(prefab, root.transform, false);

@@ -612,7 +612,9 @@ MonoBehaviour:
   alignment: {fileID: 1225722296}
   preview: {fileID: 1285474008}
   outline: {fileID: 1225722301}
+  outlineView: {fileID: 0}
   runOnStart: 1
+  mode: 0
   overrideExistingAlignment: 1
   scanWait: 15
   requestSpaceSetup: 1
@@ -1341,7 +1343,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1225722294}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 94941fbc4715e4947a099efecbd1846a, type: 3}
   m_Name: 
@@ -1545,6 +1547,8 @@ MonoBehaviour:
   color: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
   width: 0.02
   height: 0.02
+  floorHeight: 0
+  showAxes: 0
   axisLength: 0.5
 --- !u!120 &1275502642
 LineRenderer:
@@ -1717,6 +1721,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e84ac1056d417804da49b78962593f04, type: 3}
   m_Name: 
   m_EditorClassIdentifier: XrInterior.ProjectData.UnityIntegration::XrInterior.ProjectData.UnityIntegration.ProjectPreview
+  keepProjects: 0
+  openLastOnStart: 0
+  autosaveDelay: 1.5
   source: 0
   template: 1
   rectWidth: 8
