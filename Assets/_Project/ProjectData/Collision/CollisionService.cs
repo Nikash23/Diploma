@@ -81,17 +81,24 @@ namespace XrInterior.ProjectData
             if (item == null) return new CollisionReport();
 
             OrientedBox box = ItemBounds.ForItem(item, obj.Position, obj.Rotation.Y, obj.Scale);
-            return CheckBox(project, box, item.Size.Y * System.Math.Abs(obj.Scale.Y), obj.Id, catalog, reality, floor);
+            // Мебель из скана - это и есть реальный предмет: с реальностью и с другой мебелью из скана она не сравнивается
+            // (иначе стол из скана всегда «пересекался» бы с настоящим столом, а монитор - со столом под ним). Стены тоже:
+            // в скане шкаф может заходить в стену на пару сантиметров. Считается только мебель, которую поставил пользователь.
+            bool fromScan = ScanRoomBuilder.IsFromScan(obj);
+            return CheckBox(project, box, item.Size.Y * System.Math.Abs(obj.Scale.Y), obj.Id, catalog,
+                fromScan ? null : reality, floor, fromScan);
         }
 
         private static CollisionReport CheckBox(Project project, OrientedBox box, float itemHeight,
-            string ignoreObjectId, ICatalogService catalog, IRealityCollisionChecker reality, int floor)
+            string ignoreObjectId, ICatalogService catalog, IRealityCollisionChecker reality, int floor,
+            bool skipScanObjects = false)
         {
             var report = new CollisionReport();
 
             // 1. Стены.
             foreach (Wall wall in PlacementService.WallsOnFloor(project, floor))
             {
+                if (skipScanObjects) break;   // мебель из скана стоит у стен скана как в жизни, шум скана - не ошибка
                 Room room = PlacementService.RoomOf(project, wall);
                 float baseY = room != null ? room.Elevation : 0f;
                 if (ItemBounds.ForWall(wall, baseY).Intersects(box))
@@ -107,6 +114,7 @@ namespace XrInterior.ProjectData
             foreach (PlacedObject other in project.Objects)
             {
                 if (other.Id == ignoreObjectId) continue;
+                if (skipScanObjects && ScanRoomBuilder.IsFromScan(other)) continue;
                 CatalogItem otherItem = catalog.GetItem(other.CatalogId);
                 if (otherItem == null) continue;
 

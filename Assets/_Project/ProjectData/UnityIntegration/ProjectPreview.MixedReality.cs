@@ -29,8 +29,12 @@ namespace XrInterior.ProjectData.UnityIntegration
                 if (mixedReality == value) return;
                 mixedReality = value;
                 Rebuild();
+                if (MixedRealityChanged != null) MixedRealityChanged(value);
             }
         }
+
+        /// <summary>Режим VR/MR сменился (true - MR). XR-мост по нему перестаёт или снова начинает ставить риг в комнату.</summary>
+        public event System.Action<bool> MixedRealityChanged;
 
         // Элемент архитектуры с таким состоянием в MR не рисуется.
         private bool GhostInMr(ElementState state)
@@ -60,7 +64,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void AddMixedRealitySection(System.Collections.Generic.List<MenuBlock> m)
         {
-            m.Add(MenuBlock.Check("Режим MR: стены, пол и потолок невидимы", mixedReality, () => MixedReality = !mixedReality));
+            m.Add(MenuBlock.Check("Режим MR: стены, пол, потолок и мебель из скана невидимы", mixedReality, () => MixedReality = !mixedReality));
             m.Add(MenuBlock.Check("В MR показывать новые (проектные) стены", showProposedInMr, () => { showProposedInMr = !showProposedInMr; Rebuild(); }));
             m.Add(MenuBlock.Label("В шлеме режим включает A при переходе в MR. Невидимые стены по-прежнему мешают мебели и годятся для измерения, но не выбираются."));
         }

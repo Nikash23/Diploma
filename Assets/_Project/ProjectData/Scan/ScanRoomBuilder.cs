@@ -36,6 +36,13 @@ namespace XrInterior.ProjectData
         public int Floor { get; set; } = 1;
         public string RoomName { get; set; } = "Помещение по скану";
         public ElementState State { get; set; } = ElementState.Existing;
+        /// <summary>
+        /// Каталог для мебели из скана (столы, диваны, шкафы и т. п. из MRUK). null - мебель не добавляется,
+        /// строятся только помещение, стены и проёмы.
+        /// </summary>
+        public ICatalogService Catalog { get; set; }
+        /// <summary>Объёмы скана меньше этого по любой стороне считаются шумом, м.</summary>
+        public float MinVolumeSize { get; set; } = 0.05f;
     }
 
     /// <summary>Что получилось построить по снимку (ещё не добавлено в проект).</summary>
@@ -44,6 +51,8 @@ namespace XrInterior.ProjectData
         public Room Room { get; set; }
         public List<Wall> Walls { get; } = new List<Wall>();
         public List<Opening> Openings { get; } = new List<Opening>();
+        /// <summary>Мебель из скана (существующая): каждый объём MRUK - предмет каталога, растянутый по размеру объёма.</summary>
+        public List<PlacedObject> Objects { get; } = new List<PlacedObject>();
         /// <summary>Что пропущено или упрощено, понятными словами.</summary>
         public List<string> Warnings { get; } = new List<string>();
         /// <summary>Id снимка, по которому построено.</summary>
@@ -59,7 +68,8 @@ namespace XrInterior.ProjectData
             int doors = 0, windows = 0;
             foreach (Opening o in Openings) { if (o.Type == OpeningType.Door) doors++; else windows++; }
             return "Помещение " + M(InnerWidth) + " × " + M(InnerDepth) + " м, высота " + M(Room.Height) + " м: стен "
-                + Walls.Count + ", дверей " + doors + ", окон " + windows + "."
+                + Walls.Count + ", дверей " + doors + ", окон " + windows
+                + (Objects.Count > 0 ? ", предметов " + Objects.Count : "") + "."
                 + (Warnings.Count > 0 ? " Замечаний: " + Warnings.Count + "." : "");
         }
 
@@ -164,7 +174,104 @@ namespace XrInterior.ProjectData
                     if (skip != null) result.Warnings.Add(skip);
                 }
             }
+
+            // ---- мебель из скана ----
+            if (o.Catalog != null && snapshot.Volumes != null)
+            {
+                var volumes = new List<SnapshotVolume>(snapshot.Volumes);
+                volumes.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                int outside = 0;
+                foreach (SnapshotVolume v in volumes)
+                {
+                    string skip;
+                    PlacedObject obj = FurnitureFromVolume(v, o, out skip);
+                    if (obj != null && !PlanGeometry.Contains(axes, obj.Position.X, obj.Position.Z))
+                    {
+                        // например, стол за стеклянной перегородкой, в другой части офиса
+                        outside++;
+                        continue;
+                    }
+                    if (obj != null) result.Objects.Add(obj);
+                    else if (skip != null) result.Warnings.Add(skip);
+                }
+                if (outside > 0)
+                    result.Warnings.Add("Предметов скана вне помещения пропущено: " + outside + " (стоят за стенами скана).");
+            }
             return result;
+        }
+
+        /// <summary>Какой предмет каталога ставится вместо объёма скана с такой подписью. null - объём пропускается.</summary>
+        public static string CatalogIdForVolume(string label, float width, float height, float depth)
+        {
+            switch ((label ?? "").Trim().ToLowerInvariant())
+            {
+                case "table": return height < 0.55f ? "table_coffee_01" : "table_dining_01";
+                case "couch": return "sofa_3seat_01";
+                case "storage": return height > 1.3f ? "wardrobe_01" : "cabinet_low_01";
+                case "lamp": return "lamp_floor_01";
+                case "plant": return "plant_floor_01";
+                case "screen":
+                case "bed":
+                case "other":
+                case "":
+                    return ScanObjectCatalogId;
+                // не мебель: картины на стене, служебные объёмы MRUK
+                case "wall_art":
+                case "global_mesh":
+                case "invisible_wall_face":
+                case "door_frame":
+                case "window_frame":
+                case "wall_face":
+                case "floor":
+                case "ceiling":
+                    return null;
+                default:
+                    return ScanObjectCatalogId;
+            }
+        }
+
+        /// <summary>Предмет появился из скана (существующая мебель комнаты).</summary>
+        public static bool IsFromScan(PlacedObject o)
+        {
+            return o != null && o.State == ElementState.Existing && !string.IsNullOrEmpty(o.SourceId);
+        }
+
+        /// <summary>Предмет каталога «Объект из скана» (коробка) для того, чему нет подходящей модели.</summary>
+        public const string ScanObjectCatalogId = "scan_object_01";
+
+        private static PlacedObject FurnitureFromVolume(SnapshotVolume v, ScanBuildOptions o, out string skip)
+        {
+            skip = null;
+            if (v == null) return null;
+            float w = Math.Abs(v.Size.X), h = Math.Abs(v.Size.Y), d = Math.Abs(v.Size.Z);
+            if (w < o.MinVolumeSize || h < o.MinVolumeSize || d < o.MinVolumeSize) return null;   // шум скана, молча
+            string catalogId = CatalogIdForVolume(v.Label, w, h, d);
+            if (catalogId == null) return null;
+            CatalogItem item = o.Catalog.GetItem(catalogId) ?? o.Catalog.GetItem(ScanObjectCatalogId);
+            if (item == null || item.Size.X <= 0f || item.Size.Y <= 0f || item.Size.Z <= 0f)
+            {
+                skip = "Предмет скана «" + v.Label + "» пропущен: в каталоге нет «" + catalogId + "».";
+                return null;
+            }
+
+            return new PlacedObject
+            {
+                Id = IdGenerator.New("obj"),
+                CatalogId = item.Id,
+                // Точка привязки напольного предмета - центр основания. Координаты те же, что у скана (как стены).
+                Position = new Vec3(Round(v.Center.X, 3), Round(v.Center.Y - h / 2f, 3), Round(v.Center.Z, 3)),
+                Rotation = new Vec3(0f, Round(Normalize(v.RotationY), 2), 0f),
+                Scale = new Vec3(Round(w / item.Size.X, 3), Round(h / item.Size.Y, 3), Round(d / item.Size.Z, 3)),
+                Layer = LayerIds.Furniture,
+                State = ElementState.Existing,
+                SourceId = v.Id
+            };
+        }
+
+        private static float Normalize(float degrees)
+        {
+            float a = degrees % 360f;
+            return a < 0f ? a + 360f : a;
         }
 
         // Ставит проём на ближайшую стену. Возвращает причину, если не получилось.
@@ -357,6 +464,8 @@ namespace XrInterior.ProjectData
         private List<Room> _allRoomsBefore;
         private List<Wall> _allWallsBefore;
         private List<Opening> _allOpeningsBefore;
+        private List<PlacedObject> _allObjectsBefore;
+        private int _oldObjects;
 
         public BuildRoomFromScanCommand(ScanBuildResult result, bool replaceExisting, string name = null)
         {
@@ -379,6 +488,7 @@ namespace XrInterior.ProjectData
             _allRoomsBefore = new List<Room>(project.Rooms);
             _allWallsBefore = new List<Wall>(project.Walls);
             _allOpeningsBefore = new List<Opening>(project.Openings);
+            _allObjectsBefore = new List<PlacedObject>(project.Objects);
 
             if (_replace)
             {
@@ -396,11 +506,14 @@ namespace XrInterior.ProjectData
                 project.Rooms.RemoveAll(r => roomIds.Contains(r.Id));
                 project.Walls.RemoveAll(w => wallIds.Contains(w.Id));
                 project.Openings.RemoveAll(op => wallIds.Contains(op.WallId));
+                // мебель из прежнего скана заменяется новой; мебель пользователя остаётся
+                _oldObjects = project.Objects.RemoveAll(ScanRoomBuilder.IsFromScan);
             }
 
             project.Rooms.Add(_result.Room);
             project.Walls.AddRange(_result.Walls);
             project.Openings.AddRange(_result.Openings);
+            project.Objects.AddRange(_result.Objects);
         }
 
         public void Undo(Project project)
@@ -409,13 +522,15 @@ namespace XrInterior.ProjectData
             project.Rooms.Clear(); project.Rooms.AddRange(_allRoomsBefore);
             project.Walls.Clear(); project.Walls.AddRange(_allWallsBefore);
             project.Openings.Clear(); project.Openings.AddRange(_allOpeningsBefore);
+            project.Objects.Clear(); project.Objects.AddRange(_allObjectsBefore);
         }
 
         /// <summary>Сколько прежних помещений, стен и проёмов убрано при замене.</summary>
         public string ReplacedSummary()
         {
             if (!_replace || _oldRooms == null) return "";
-            return "Убрано прежних: помещений " + _oldRooms.Count + ", стен " + _oldWalls.Count + ", проёмов " + _oldOpenings.Count + ".";
+            return "Убрано прежних: помещений " + _oldRooms.Count + ", стен " + _oldWalls.Count + ", проёмов " + _oldOpenings.Count
+                + (_oldObjects > 0 ? ", предметов из скана " + _oldObjects : "") + ".";
         }
     }
 

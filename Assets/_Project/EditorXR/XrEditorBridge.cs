@@ -65,6 +65,7 @@ namespace XrInterior.EditorXR
             _preview.PlaneViewBuilt += OnPlaneViewBuilt;
             _preview.ViewRebuilt += OnViewRebuilt;
             _preview.ProjectReopened += OnProjectReopened;
+            _preview.MixedRealityChanged += OnMixedRealityChanged;
 
             if (createVrPanel && FindFirstObjectByType<XrMenuPanel>() == null)
             {
@@ -170,6 +171,7 @@ namespace XrInterior.EditorXR
                 _preview.PlaneViewBuilt -= OnPlaneViewBuilt;
                 _preview.ViewRebuilt -= OnViewRebuilt;
                 _preview.ProjectReopened -= OnProjectReopened;
+                _preview.MixedRealityChanged -= OnMixedRealityChanged;
             }
         }
 
@@ -458,9 +460,36 @@ namespace XrInterior.EditorXR
             PlaceRig();
         }
 
+        // Положение рига до того, как мост первый раз переставил его в VR. В MR риг должен стоять именно так:
+        // XR Origin задаёт, где реальная комната в координатах Unity, и любой его сдвиг сдвигает весь проект
+        // относительно настоящих стен (раньше из-за этого «выкидывало из комнаты» и слетала калибровка).
+        private bool _rigHomeSaved;
+        private Vector3 _rigHomePosition;
+        private Quaternion _rigHomeRotation;
+
+        private void OnMixedRealityChanged(bool mr)
+        {
+            if (mr) RestoreRigHome();
+            else { _rigPlaced = false; PlaceRig(); }
+        }
+
+        private void RestoreRigHome()
+        {
+            if (!_rigHomeSaved || xrOrigin == null) return;
+            CharacterController cc = xrOrigin.GetComponent<CharacterController>();
+            bool wasEnabled = cc != null && cc.enabled;
+            if (wasEnabled) cc.enabled = false;
+            xrOrigin.SetPositionAndRotation(_rigHomePosition, _rigHomeRotation);
+            if (wasEnabled) cc.enabled = true;
+            _rigHomeSaved = false;   // риг снова на месте; если A потом поправит его (WorldLock), это и будет «дом»
+            Debug.Log("[B XR] MR: риг возвращён на место реальной комнаты");
+        }
+
         private void PlaceRig()
         {
             if (_rigPlaced || xrOrigin == null) return;
+            // MR: игрок стоит в настоящей комнате, переставлять его нельзя, проект сам встаёт по стенам (привязка A).
+            if (_preview.MixedReality) { _rigPlaced = true; return; }
 
             float minX, maxX, minZ, maxZ;
             if (!_preview.TryGetRoomBounds(out minX, out maxX, out minZ, out maxZ)) return;
@@ -471,6 +500,12 @@ namespace XrInterior.EditorXR
             Vector3 target = _preview.transform.TransformPoint(new Vector3(c.X, _preview.RoomElevation, c.Z));
 
             // Контроллер персонажа на риге иногда игнорирует прямую смену позиции, поэтому на миг выключаем его.
+            if (!_rigHomeSaved)
+            {
+                _rigHomeSaved = true;
+                _rigHomePosition = xrOrigin.position;
+                _rigHomeRotation = xrOrigin.rotation;
+            }
             CharacterController cc = xrOrigin.GetComponent<CharacterController>();
             bool wasEnabled = cc != null && cc.enabled;
             if (wasEnabled) cc.enabled = false;

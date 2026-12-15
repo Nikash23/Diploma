@@ -85,6 +85,13 @@ namespace XrInterior.ProjectData
         public ElementState State { get; set; } = ElementState.Proposed;
         /// <summary>Id группы (FR-110). Объекты с одинаковым GroupId двигаются вместе. null - не в группе.</summary>
         public string GroupId { get; set; }
+        /// <summary>
+        /// Откуда предмет: id объёма снимка пространства, если предмет создан по скану (существующая мебель).
+        /// null - предмет поставил пользователь.
+        /// </summary>
+        public string SourceId { get; set; }
+
+        public bool ShouldSerializeSourceId() { return !string.IsNullOrEmpty(SourceId); }
     }
 
     /// <summary>Светильник проекта (FR-114). Назван ProjectLight, чтобы не путать с UnityEngine.Light.</summary>

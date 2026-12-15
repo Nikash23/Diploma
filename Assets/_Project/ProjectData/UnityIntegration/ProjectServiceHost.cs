@@ -27,6 +27,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             string root = Path.Combine(Application.persistentDataPath, "Projects");
             Service = new ProjectService(new ProjectStorage(root));
+            Service.ScanCatalog = Catalog;   // мебель из скана (столы, диваны, шкафы) становится предметами проекта
         }
 
         private CatalogService _catalog;
