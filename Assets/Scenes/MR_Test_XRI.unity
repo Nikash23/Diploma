@@ -578,6 +578,61 @@ MonoBehaviour:
   recoverAfterSeconds: 1
   startupGrace: 3
   pauseTime: 1
+--- !u!1 &766183783
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 766183785}
+  - component: {fileID: 766183784}
+  m_Layer: 0
+  m_Name: DemoSystem
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &766183784
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 766183783}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 420d97dd2c7986e40ae0d316e60f2d90, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Reality.ScanRoomBootstrap
+  reality: {fileID: 400853433}
+  alignment: {fileID: 1225722296}
+  preview: {fileID: 1285474008}
+  outline: {fileID: 1225722301}
+  runOnStart: 1
+  overrideExistingAlignment: 1
+  scanWait: 15
+  requestSpaceSetup: 1
+  giveUpAfter: 300
+  wallOutset: 0.1
+  minEdge: 0.3
+--- !u!4 &766183785
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 766183783}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 2.41279, y: 0, z: 3.4651}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &834061583
 GameObject:
   m_ObjectHideFlags: 0
@@ -1643,7 +1698,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: XrInterior.ProjectData.UnityIntegration::XrInterior.ProjectData.UnityIntegration.ProjectPreview
   source: 0
-  template: 2
+  template: 1
   rectWidth: 8
   rectDepth: 6
   lWidth: 10.04
@@ -2047,6 +2102,7 @@ GameObject:
   - component: {fileID: 2002197509}
   - component: {fileID: 2002197510}
   - component: {fileID: 2002197511}
+  - component: {fileID: 2002197512}
   m_Layer: 0
   m_Name: RealityZones
   m_TagString: Untagged
@@ -2115,6 +2171,24 @@ MonoBehaviour:
   projectRoot: {fileID: 1765638340}
   blockOnReality: 1
   occlusion: {fileID: 2049912650}
+--- !u!114 &2002197512
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2002197508}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ff9ba7c3cee39ec44a2781c22c245de9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Reality.MrArchitectureView
+  preview: {fileID: 1285474008}
+  modeService: {fileID: 1162106888}
+  hideExistingWalls: 1
+  hideFloor: 1
+  hideCeiling: 1
+  hideOpeningsInExistingWalls: 1
 --- !u!1 &2049912649
 GameObject:
   m_ObjectHideFlags: 0
@@ -2275,3 +2349,4 @@ SceneRoots:
   - {fileID: 2049912651}
   - {fileID: 2074094865}
   - {fileID: 663276944}
+  - {fileID: 766183785}
