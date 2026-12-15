@@ -514,7 +514,7 @@ MonoBehaviour:
   questHz: 72
   pcHz: 60
   missFactor: 1.5
-  showOverlay: 1
+  showOverlay: 0
   overlayOffset: {x: 0, y: -0.18, z: 0.7}
 --- !u!4 &663276944
 Transform:
@@ -943,7 +943,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!65 &1009198042
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -1724,6 +1724,8 @@ MonoBehaviour:
   keepProjects: 0
   openLastOnStart: 0
   autosaveDelay: 1.5
+  mixedReality: 0
+  showProposedInMr: 1
   source: 0
   template: 1
   rectWidth: 8
@@ -1739,6 +1741,7 @@ MonoBehaviour:
   frameCamera: 1
   spawnAnchor: {fileID: 0}
   blockOnReality: 1
+  confirmOnReality: 0
 --- !u!1 &1325460468
 GameObject:
   m_ObjectHideFlags: 0
