@@ -19,6 +19,10 @@
     {
       "id": "decor",
       "name": "Декор"
+    },
+    {
+      "id": "other",
+      "name": "Прочее"
     }
   ],
   "items": [
@@ -410,6 +414,20 @@
       ],
       "placement": "floor",
       "alignToWall": true
+    },
+    {
+      "id": "scan_object_01",
+      "name": "Объект из скана",
+      "categoryId": "other",
+      "size": {
+        "x": 1.0,
+        "y": 1.0,
+        "z": 1.0
+      },
+      "prefabKey": "furniture/scan_object_01",
+      "allowedMaterialIds": [],
+      "placement": "floor",
+      "alignToWall": false
     }
   ],
   "materials": [

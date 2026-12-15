@@ -31,17 +31,28 @@ namespace XrInterior.ProjectData.UnityIntegration
         /// <summary>Пример скана можно брать только в редакторе Unity (для проверки без шлема).</summary>
         private static bool SampleAllowed { get { return Application.isEditor; } }
 
+        /// <summary>Привязка проекта к настоящей комнате (A, через мост). null - без шлема.</summary>
+        public IRoomBinding RoomBinding { get; set; }
+
         private void AddScanSection(List<MenuBlock> m)
         {
             Project p = _projects.Current;
             SpaceSnapshot snapshot = LatestSnapshot(p);
+
+            if (RoomBinding != null)
+            {
+                m.Add(MenuBlock.Status("Привязка к комнате: " + RoomBinding.Status));
+                m.Add(MenuBlock.Button("Привязать к стенам заново", () => { RoomBinding.Rebind(); _status = "Привязка: " + RoomBinding.Status; }));
+            }
+
+            if (_scanning) { m.Add(MenuBlock.Status("Сканирую комнату… Если шлем открыл настройку пространства, пройдите её до конца.")); return; }
+
             if (snapshot == null)
             {
-                if (_scanning) { m.Add(MenuBlock.Status("Сканирую комнату…")); return; }
                 if (CanScanForReal)
                 {
-                    m.Add(MenuBlock.Label("В проекте нет снимка пространства. Отсканируйте комнату, вокруг которой вы стоите."));
-                    m.Add(MenuBlock.Button("Сканировать комнату", () => CaptureScan(s => AddSnapshot(s, "Скан комнаты"))));
+                    m.Add(MenuBlock.Label("В проекте нет снимка пространства. Отсканируйте комнату, в которой вы стоите."));
+                    AddScanButtons(m, s => AddSnapshot(s, "Скан комнаты"));
                 }
                 else if (SampleAllowed)
                 {
@@ -52,7 +63,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                         if (sample != null) AddSnapshot(sample, "Загрузить пример скана");
                     }));
                 }
-                else m.Add(MenuBlock.Label("Сканирование доступно в режиме MR после настройки пространства в шлеме (Space Setup)."));
+                else m.Add(MenuBlock.Label("Сканирование доступно в шлеме Quest (нужен сервис реальности A в сцене)."));
                 return;
             }
 
@@ -74,42 +85,70 @@ namespace XrInterior.ProjectData.UnityIntegration
                 if (shown++ >= 4) { m.Add(MenuBlock.Label("…и ещё замечаний: " + (preview.Warnings.Count - 4) + ".")); break; }
                 m.Add(MenuBlock.Label("• " + w));
             }
-            if (preview.Room == null) return;
 
-            if (p.Rooms.Count == 0)
+            if (preview.Room != null)
             {
-                m.Add(MenuBlock.Button("Построить помещение по скану", () => BuildFromScan(false)));
-                return;
+                if (p.Rooms.Count == 0)
+                    m.Add(MenuBlock.Button("Построить помещение по скану", () => BuildFromScan(false)));
+                else if (!_scanConfirm)
+                    m.Add(MenuBlock.Button("Заменить помещение сканом…", () => _scanConfirm = true));
+                else
+                {
+                    m.Add(MenuBlock.Status("Заменить помещение, стены, окна, двери и мебель из скана на построенные по этому снимку? "
+                        + "Ваша мебель останется на местах. Отменить можно кнопкой «Отменить»."));
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Button("Да, заменить", () => BuildFromScan(true)),
+                        MenuBlock.Button("Нет", () => _scanConfirm = false)));
+                }
             }
-            if (!_scanConfirm)
+
+            // Пересканировать можно всегда, даже если снимок уже есть (например, проект создан сканом при запуске).
+            if (CanScanForReal)
             {
-                m.Add(MenuBlock.Button("Заменить помещение сканом…", () => _scanConfirm = true));
-                return;
+                m.Add(MenuBlock.Space());
+                m.Add(MenuBlock.Label("Пересканировать: новый снимок заменит помещение (после подтверждения)."));
+                AddScanButtons(m, s =>
+                {
+                    AddSnapshot(s, "Новый скан комнаты");
+                    _scanConfirm = _projects.Current != null && _projects.Current.Rooms.Count > 0;
+                    if (!_scanConfirm) BuildFromScan(false);
+                });
             }
-            m.Add(MenuBlock.Status("Заменить помещение, стены, окна и двери на построенные по скану? Мебель останется на местах. Отменить можно кнопкой «Отменить»."));
-            m.Add(MenuBlock.Row(
-                MenuBlock.Button("Да, заменить", () => BuildFromScan(true)),
-                MenuBlock.Button("Нет", () => _scanConfirm = false)));
+        }
+
+        // Две кнопки скана: заново (системная настройка пространства Quest) и готовый скан из шлема.
+        private void AddScanButtons(List<MenuBlock> m, Action<SpaceSnapshot> done)
+        {
+            m.Add(MenuBlock.Button("Сканировать комнату заново (настройка пространства Quest)", () => CaptureScan(true, done)));
+            m.Add(MenuBlock.Button("Взять готовый скан из шлема", () => CaptureScan(false, done)));
+        }
+
+        // Мебель из скана ставится предметами каталога (существующими).
+        private ScanBuildOptions ScanOptions()
+        {
+            return new ScanBuildOptions { Catalog = _catalog };
         }
 
         private ScanBuildResult ScanPreview(SpaceSnapshot snapshot)
         {
             if (_scanPreview == null || _scanPreviewId != snapshot.Id)
             {
-                _scanPreview = ScanRoomBuilder.Build(snapshot);
+                _scanPreview = ScanRoomBuilder.Build(snapshot, ScanOptions());
                 _scanPreviewId = snapshot.Id;
             }
             return _scanPreview;
         }
 
         /// <summary>Просит у A настоящий скан. done вызывается со снимком; при ошибке - сообщение в статусе.</summary>
-        private void CaptureScan(Action<SpaceSnapshot> done)
+        private void CaptureScan(bool newScan, Action<SpaceSnapshot> done)
         {
             if (!CanScanForReal) { _status = "Сканер недоступен."; return; }
             if (_scanning) return;
             _scanning = true;
-            _status = "Сканирую комнату… Если шлем попросит, пройдите настройку пространства.";
-            ScanSource.Capture(
+            _status = newScan
+                ? "Открываю настройку пространства Quest: обойдите комнату, отметьте стены и мебель, затем нажмите «Готово»."
+                : "Загружаю скан комнаты из шлема…";
+            ScanSource.Capture(newScan,
                 snapshot => MenuInvoke(() =>
                 {
                     _scanning = false;
@@ -164,7 +203,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             SpaceSnapshot snapshot = LatestSnapshot(_projects.Current);
             if (snapshot == null) { _status = "В проекте нет снимка."; return; }
 
-            ScanBuildResult result = ScanRoomBuilder.Build(snapshot);
+            ScanBuildResult result = ScanRoomBuilder.Build(snapshot, ScanOptions());
             if (result.Room == null) { _status = "По снимку не построить помещение: " + string.Join(" ", result.Warnings); return; }
 
             var command = new BuildRoomFromScanCommand(result, replace);

@@ -55,7 +55,7 @@ namespace XrInterior.ProjectData
             var project = Create(name, ProjectSource.Scan);
             project.SpaceSnapshots.Add(snapshot);
 
-            LastScanBuild = ScanRoomBuilder.Build(snapshot);
+            LastScanBuild = ScanRoomBuilder.Build(snapshot, new ScanBuildOptions { Catalog = ScanCatalog });
             if (LastScanBuild.Room != null)
             {
                 new BuildRoomFromScanCommand(LastScanBuild, false).Execute(project);   // новый проект: истории отмены ещё нет
@@ -65,6 +65,12 @@ namespace XrInterior.ProjectData
             Save();
             return project;
         }
+
+        /// <summary>
+        /// Каталог для мебели из скана: столы, диваны, шкафы из MRUK становятся предметами проекта (существующими).
+        /// null - по скану строятся только помещение, стены и проёмы.
+        /// </summary>
+        public ICatalogService ScanCatalog { get; set; }
 
         /// <summary>Что получилось при последнем CreateFromScan (сводка и замечания), или null.</summary>
         public ScanBuildResult LastScanBuild { get; private set; }

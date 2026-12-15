@@ -18,6 +18,7 @@ namespace XrInterior.ProjectData.UnityIntegration
     public partial class ProjectPreview
     {
         private enum NewSource { Template, Scan, Bim }
+        private bool _wizardNewScan = true;
         private enum KeyboardTarget { None, NewName, Rename }
 
         // Список проектов читается с диска целиком, поэтому не на каждую перерисовку меню (10 раз в секунду),
@@ -121,7 +122,15 @@ namespace XrInterior.ProjectData.UnityIntegration
                 case NewSource.Scan:
                     if (_scanning) { m.Add(MenuBlock.Status("Сканирую комнату…")); canCreate = false; }
                     else if (CanScanForReal)
-                        m.Add(MenuBlock.Label("Будет отсканирована комната, в которой вы стоите. По скану построятся стены, пол, потолок, окна и двери."));
+                    {
+                        m.Add(MenuBlock.Label("По скану комнаты, в которой вы стоите, построятся стены, пол, потолок, окна, двери и мебель (столы, диваны, шкафы)."));
+                        m.Add(MenuBlock.Row(
+                            MenuBlock.Button("Сканировать заново", () => _wizardNewScan = true, true, _wizardNewScan),
+                            MenuBlock.Button("Готовый скан шлема", () => _wizardNewScan = false, true, !_wizardNewScan)));
+                        m.Add(MenuBlock.Label(_wizardNewScan
+                            ? "Откроется настройка пространства Quest: обойдите комнату, отметьте стены и мебель, нажмите «Готово»."
+                            : "Возьмётся скан, который уже сохранён в шлеме. Если его нет, шлем предложит отсканировать."));
+                    }
                     else if (SampleAllowed)
                         m.Add(MenuBlock.Label("Сканера здесь нет (редактор Unity). Для проверки возьмётся настоящий скан тестовой комнаты от A: Г-образная комната 10 × 6 м."));
                     else
@@ -157,7 +166,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 if (_newSource == NewSource.Scan)
                 {
                     _projects.ProjectChanged += Rebuild;
-                    if (CanScanForReal) CaptureScan(snapshot => CreateProjectFromScan(name, snapshot));
+                    if (CanScanForReal) CaptureScan(_wizardNewScan, snapshot => CreateProjectFromScan(name, snapshot));
                     else
                     {
                         SpaceSnapshot sample = SampleAllowed ? LoadSampleSnapshot() : null;

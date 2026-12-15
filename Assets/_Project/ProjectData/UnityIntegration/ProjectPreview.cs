@@ -249,10 +249,12 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             TickAutosave();
             bool changed = false;
-            if (_pending != null)
+            // Все накопившиеся действия: нажатия меню и ответы долгих операций (скан). Раньше хранилось одно
+            // действие, и ответ скана, пришедший вместе с нажатием, терялся («Сканирую комнату…» навсегда).
+            int guard = 0;
+            while (_pending.Count > 0 && guard++ < 16)
             {
-                Action action = _pending;
-                _pending = null;
+                Action action = _pending.Dequeue();
                 Run(action);
                 changed = true;
             }
@@ -330,7 +332,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 ? Path.Combine(Application.persistentDataPath, "Projects")
                 : Path.Combine(Path.GetTempPath(), "xri_preview_" + Guid.NewGuid().ToString("N"));
             _storage = new ProjectStorage(_storageDir);
-            _projects = new ProjectService(_storage);
+            _projects = new ProjectService(_storage) { ScanCatalog = _catalog };
 
             bool reopened = false;
             if (keepProjects && openLastOnStart && !_startedOnce)
@@ -620,6 +622,14 @@ namespace XrInterior.ProjectData.UnityIntegration
                 label = item.Name;
             }
 
+            // Масштаб предмета (мебель из скана растянута по размеру настоящего стола, шкафа и т. п.).
+            Vector3 scale = new Vector3(Mathf.Abs(o.Scale.X), Mathf.Abs(o.Scale.Y), Mathf.Abs(o.Scale.Z));
+            if (scale.x < 1e-4f || scale.y < 1e-4f || scale.z < 1e-4f) scale = Vector3.one;
+            size = Vector3.Scale(size, scale);
+            localCenter = Vector3.Scale(localCenter, scale);
+            bool fromScan = ScanRoomBuilder.IsFromScan(o);
+            if (fromScan) label += " (из скана)";
+
             float hue = Mathf.Abs((o.CatalogId ?? "").GetHashCode() % 100) / 100f;
 
             // Предметы, которые пересекаются со стеной, другим предметом или реальным объектом, красные.
@@ -657,6 +667,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             {
                 GameObject model = Instantiate(prefab, root.transform, false);
                 model.name = "Модель";
+                model.transform.localScale = Vector3.Scale(model.transform.localScale, scale);
                 foreach (Collider c in model.GetComponentsInChildren<Collider>()) DestroyImmediate(c);   // хват - за блок
                 if (objectMaterial != null)
                 {
@@ -686,7 +697,17 @@ namespace XrInterior.ProjectData.UnityIntegration
                 shell.transform.localScale = size + new Vector3(0.03f, 0.03f, 0.03f);
                 Renderer shellRenderer = shell.GetComponent<Renderer>();
                 shellRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                MakeTransparent(shellRenderer.material, new Color(0.95f, 0.15f, 0.15f, 0.35f));
+                shellRenderer.sharedMaterial = CollisionShellMaterial();
+            }
+
+            // MR: мебель из скана - это настоящий стол, шкаф и т. п., его видно через камеры. Рисовать поверх не нужно,
+            // а невидимый предмет не должен ловить луч. Красная подсветка настоящего предмета, в который
+            // въехал проектный, - у моста к A (RealHitHighlighter), по данным скана в шлеме.
+            if (fromScan && mixedReality)
+            {
+                Ghost(root);
+                foreach (Collider c in root.GetComponentsInChildren<Collider>()) DestroyImmediate(c);
+                return;   // без ObjectViewBuilt: в руку такой предмет не берётся
             }
 
             // Жёлтый маркер над выбранным предметом (едет вместе с ним).
@@ -695,7 +716,31 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (ObjectViewBuilt != null) ObjectViewBuilt(root, o);
         }
 
-        // Полупрозрачный материал URP Lit (для красной оболочки над моделью при пересечении).
+        // Материал красной оболочки пересечения, один на всех.
+        // Берётся встроенный шейдер Sprites/Default: он прозрачный сам по себе и есть в любой сборке. Прозрачность
+        // URP Lit, включённая кодом, в сборке для Quest может не работать: Unity выкидывает «неиспользуемый»
+        // прозрачный вариант шейдера, и оболочка становится сплошным красным кубом.
+        private static Material _collisionShell;
+
+        private static Material CollisionShellMaterial()
+        {
+            if (_collisionShell != null) return _collisionShell;
+            var color = new Color(0.95f, 0.15f, 0.15f, 0.35f);
+            Shader sprite = Shader.Find("Sprites/Default");
+            if (sprite != null)
+            {
+                _collisionShell = new Material(sprite) { name = "Оболочка пересечения", color = color };
+                _collisionShell.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+            else
+            {
+                _collisionShell = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "Оболочка пересечения" };
+                MakeTransparent(_collisionShell, color);
+            }
+            return _collisionShell;
+        }
+
+        // Полупрозрачный материал URP Lit (запасной путь для оболочки пересечения).
         private static void MakeTransparent(Material m, Color color)
         {
             m.SetFloat("_Surface", 1f);   // Transparent
@@ -823,7 +868,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         // Меню
         // =====================================================================
 
-        private Action _pending;
+        private readonly Queue<Action> _pending = new Queue<Action>();
         private UiState _ui = new UiState();
         private readonly List<CategoryUi> _categories = new List<CategoryUi>();
         private int _categoryIndex;
@@ -1047,7 +1092,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         /// <summary>Нажатие кнопки меню: действие запоминается и выполняется в Update (как и нажатие в экранном меню).</summary>
         public void MenuInvoke(Action action)
         {
-            if (action != null && _pending == null) _pending = action;
+            if (action != null) _pending.Enqueue(action);
         }
 
         private void RefreshMenu()
@@ -1465,7 +1510,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void Queue(Action action)
         {
-            if (action != null && _pending == null) _pending = action;
+            if (action != null) _pending.Enqueue(action);
         }
 
         private void DrawBlock(MenuBlock b)
@@ -1828,7 +1873,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             string id = _projects.Current.Id;
 
             _projects.ProjectChanged -= Rebuild;
-            _projects = new ProjectService(new ProjectStorage(_storageDir));
+            _projects = new ProjectService(new ProjectStorage(_storageDir)) { ScanCatalog = _catalog };
             _projects.Load(id);
             AttachCommands();
             Rebuild();
