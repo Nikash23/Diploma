@@ -758,7 +758,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!23 &990106724
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -1581,6 +1581,82 @@ LineRenderer:
   m_UseWorldSpace: 1
   m_Loop: 0
   m_ApplyActiveColorSpace: 1
+--- !u!1 &1285474005
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1285474006}
+  - component: {fileID: 1285474008}
+  - component: {fileID: 1285474007}
+  m_Layer: 0
+  m_Name: ProjectPreview
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1285474006
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1285474005}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1765638340}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1285474007
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1285474005}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 51fc65c534211b845a63549d56524f93, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: XrInterior.EditorXR::XrInterior.EditorXR.XrEditorBridge
+  preview: {fileID: 1285474008}
+  xrOrigin: {fileID: 0}
+  logRayEvents: 1
+  createVrPanel: 1
+--- !u!114 &1285474008
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1285474005}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e84ac1056d417804da49b78962593f04, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: XrInterior.ProjectData.UnityIntegration::XrInterior.ProjectData.UnityIntegration.ProjectPreview
+  source: 0
+  template: 2
+  rectWidth: 8
+  rectDepth: 6
+  lWidth: 10.04
+  lDepth: 5.83
+  lCutWidth: 3.57
+  lCutDepth: 3
+  corridorLength: 12
+  corridorWidth: 2.5
+  showScreenMenu: 0
+  showCeiling: 1
+  frameCamera: 1
+  spawnAnchor: {fileID: 0}
+  blockOnReality: 1
 --- !u!1 &1325460468
 GameObject:
   m_ObjectHideFlags: 0
@@ -1942,7 +2018,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &1765638340
 Transform:
   m_ObjectHideFlags: 0
@@ -1957,6 +2033,7 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1275502640}
+  - {fileID: 1285474006}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2002197508
@@ -1969,6 +2046,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2002197509}
   - component: {fileID: 2002197510}
+  - component: {fileID: 2002197511}
   m_Layer: 0
   m_Name: RealityZones
   m_TagString: Untagged
@@ -2020,6 +2098,23 @@ MonoBehaviour:
   - GLOBAL_MESH
   - INVISIBLE_WALL_FACE
   minVolumeSize: 0.05
+--- !u!114 &2002197511
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2002197508}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 82275f8d717f7d142be2af228a2c7315, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Reality.RealityEditorHookup
+  preview: {fileID: 1285474008}
+  checker: {fileID: 2002197510}
+  projectRoot: {fileID: 1765638340}
+  blockOnReality: 1
+  occlusion: {fileID: 2049912650}
 --- !u!1 &2049912649
 GameObject:
   m_ObjectHideFlags: 0
