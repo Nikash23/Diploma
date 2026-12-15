@@ -444,8 +444,8 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             foreach (Room r in p.Rooms)
             {
-                DrawFloor(r, showArchitecture);
-                if (showCeiling && showArchitecture) DrawCeiling(r);
+                DrawFloor(r, showArchitecture && !GhostInMr(r.State));
+                if (showCeiling && showArchitecture && !GhostInMr(r.State)) DrawCeiling(r);
                 MakeRoomOutline(r.Id + "#" + EditorSelection.PartFloor, r, r.Elevation + 0.03f);
                 MakeRoomOutline(r.Id + "#" + EditorSelection.PartCeiling, r, r.Elevation + r.Height - 0.03f);
                 foreach (PlanPoint pt in r.Boundary)
@@ -457,7 +457,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (showArchitecture)
             {
                 foreach (Wall w in p.Walls) DrawWall(w, BaseY(w, rooms));
-                foreach (Opening o in p.Openings) DrawOpening(o, walls, rooms);
+                foreach (Opening o in p.Openings)
+                    if (!GhostInMr(o.State)) DrawOpening(o, walls, rooms);
             }
             foreach (PlacedObject o in p.Objects)
                 if (LayerVisible(o.Layer ?? LayerIds.Furniture)) DrawObject(o);
@@ -575,6 +576,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             marks.SetActive(false);
             _markers[w.Id] = marks;
 
+            if (GhostInMr(w.State)) Ghost(root);   // MR: видна настоящая стена, наша только мешала бы
             if (WallViewBuilt != null) WallViewBuilt(root, w);
         }
 
@@ -628,7 +630,9 @@ namespace XrInterior.ProjectData.UnityIntegration
             Color baseColor = Color.HSVToRGB(hue, 0.55f, 0.9f);
             string objectMaterial = MaterialRules.GetMaterialId(_projects.Current, o.Id, MaterialSlots.Surface);
             if (objectMaterial != null) baseColor = MaterialColor(objectMaterial);
-            Color color = collides ? new Color(0.95f, 0.2f, 0.2f) : baseColor;
+            // Пересечение показывается полупрозрачной красной оболочкой поверх предмета (и модели, и блока),
+            // сам предмет сохраняет свой цвет.
+            Color color = baseColor;
 
             // Корень стоит ровно в точке привязки предмета (к нему крепится хват в VR), форма смещена внутри.
             var root = new GameObject("Объект " + label + (collides ? " [пересечение]" : "") + " (" + o.Id + ")");
@@ -665,9 +669,21 @@ namespace XrInterior.ProjectData.UnityIntegration
                         else r.material.color = baseColor;
                     }
                 }
-                Renderer shell = body.GetComponent<Renderer>();
-                if (collides) MakeTransparent(shell.material, new Color(0.95f, 0.2f, 0.2f, 0.35f));
-                else shell.enabled = false;
+                body.GetComponent<Renderer>().enabled = false;   // блок остаётся только коллайдером
+            }
+
+            // Пересечение: полупрозрачная красная оболочка чуть больше предмета, без коллайдера (луч проходит сквозь).
+            if (collides)
+            {
+                GameObject shell = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                shell.name = "Пересечение";
+                DestroyImmediate(shell.GetComponent<Collider>());
+                shell.transform.SetParent(root.transform, false);
+                shell.transform.localPosition = localCenter;
+                shell.transform.localScale = size + new Vector3(0.03f, 0.03f, 0.03f);
+                Renderer shellRenderer = shell.GetComponent<Renderer>();
+                shellRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                MakeTransparent(shellRenderer.material, new Color(0.95f, 0.15f, 0.15f, 0.35f));
             }
 
             // Жёлтый маркер над выбранным предметом (едет вместе с ним).
@@ -1064,8 +1080,9 @@ namespace XrInterior.ProjectData.UnityIntegration
         private const string TabMeasure = "measure";
         private const string TabVariants = "variants";
         private const string TabProject = "project";
+        private const string TabProjects = "projects";
 
-        private string _tab = TabEdit;
+        private string _tab = TabProjects;   // при запуске - главный экран со списком проектов
 
         /// <summary>Открытая вкладка меню.</summary>
         public string Tab { get { return _tab; } }
@@ -1096,8 +1113,11 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             if (!ui.HasProject)
             {
-                top.Add(MenuBlock.Status(_status));
-                top.Add(MenuBlock.Button("Создать комнату", () => { source = PreviewSource.NewTemplateRoom; BuildProject(); }));
+                // Нет открытого проекта (например, его удалили): только главный экран.
+                menu.Page = TabProjects;
+                top.Add(MenuBlock.Label("Проекты"));
+                top.Add(MenuBlock.Status("» " + _status));
+                AddProjectsTab(body);
                 return menu;
             }
 
@@ -1112,11 +1132,15 @@ namespace XrInterior.ProjectData.UnityIntegration
             top.Add(MenuBlock.Row(
                 MenuBlock.Button("Отменить", UndoAction, ui.CanUndo),
                 MenuBlock.Button("Повторить", RedoAction, ui.CanRedo)));
-            top.Add(MenuBlock.Row(TabButton(TabEdit, "Правка"), TabButton(TabAdd, "Добавить"), TabButton(TabLayers, "Слои")));
-            top.Add(MenuBlock.Row(TabButton(TabMeasure, "Измерить"), TabButton(TabVariants, "Варианты"), TabButton(TabProject, "Проект")));
+            top.Add(MenuBlock.Row(TabButton(TabProjects, "Проекты"), TabButton(TabEdit, "Правка"), TabButton(TabAdd, "Добавить"), TabButton(TabLayers, "Слои")));
+            top.Add(MenuBlock.Row(TabButton(TabMeasure, "Измерить"), TabButton(TabVariants, "Варианты"), TabButton(TabProject, "Ещё")));
 
             switch (_tab)
             {
+                case TabProjects:
+                    AddProjectsTab(body);
+                    break;
+
                 case TabAdd:
                     AddAddSection(body, ui);
                     break;
@@ -1139,15 +1163,17 @@ namespace XrInterior.ProjectData.UnityIntegration
                     if (ui.CanUndo) body.Add(MenuBlock.Label("Последнее действие: " + ui.UndoName + ". Действий в истории: " + ui.UndoCount + "."));
 
                     body.Add(MenuBlock.Space());
+                    if (AddHeader(body, "mr", "Режим MR"))
+                        AddMixedRealitySection(body);
                     if (AddHeader(body, "scan", "Помещение по скану"))
                         AddScanSection(body);
-                    if (AddHeader(body, "projects", "Мои проекты"))
-                        AddProjectsList(body);
-                    if (AddHeader(body, "room", "Новая комната и потолок"))
+                    if (AddHeader(body, "room", "Потолок"))
                         AddRoomSection(body);
                     if (AddHeader(body, "exchange", "Обмен с телефоном (Android)"))
                         AddExchangeSection(body);
-                    if (AddHeader(body, "reality", "Реальная геометрия (имитация скана)"))
+                    // «Реальный стол» - имитация для проверки без шлема: только в редакторе и только пока A не подключила
+                    // настоящую проверку реальности (ExternalReality). В шлеме заглушку не показываем.
+                    if (Application.isEditor && ExternalReality == null && AddHeader(body, "reality", "Имитация реального стола (только в редакторе)"))
                     {
                         body.Add(MenuBlock.Button(_fakeReality ? "Убрать «реальный стол»" : "Показать «реальный стол»", ToggleReality));
                         body.Add(MenuBlock.Label("Предмет, который пересекается с «реальным столом», становится красным (как и при пересечении со стеной или другим предметом)."));
@@ -1369,6 +1395,13 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void AddRoomSection(List<MenuBlock> m)
         {
+            m.Add(MenuBlock.Button(showCeiling ? "Скрыть потолок" : "Показать потолок", ToggleCeiling));
+            m.Add(MenuBlock.Label("Новая комната или другой проект - на вкладке «Проекты»."));
+        }
+
+        // Выбор шаблона и размеров новой комнаты (мастер «Новый проект» на вкладке «Проекты»).
+        private void AddTemplateControls(List<MenuBlock> m)
+        {
             m.Add(MenuBlock.Row(
                 MenuBlock.Button("Прямоугольная", () => template = RoomTemplate.Rectangular, true, template == RoomTemplate.Rectangular),
                 MenuBlock.Button("Г-образная", () => template = RoomTemplate.LShaped, true, template == RoomTemplate.LShaped),
@@ -1392,10 +1425,6 @@ namespace XrInterior.ProjectData.UnityIntegration
                     break;
             }
 
-            m.Add(MenuBlock.Button("Создать новую комнату (новый проект)", () => { source = PreviewSource.NewTemplateRoom; BuildProject(); }));
-            m.Add(MenuBlock.Label("Текущий проект не пропадёт: он сохранён и есть в списке «Мои проекты»."));
-            m.Add(MenuBlock.Space());
-            m.Add(MenuBlock.Button(showCeiling ? "Скрыть потолок" : "Показать потолок", ToggleCeiling));
         }
 
         // ---- отрисовка в OnGUI (экранное меню) ----
@@ -1564,6 +1593,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (p.Rooms.Count == 0) return;
             string locked = LockReason(p.Rooms[0].Id);
             if (locked != null) { _status = "Нельзя выбрать пол: " + locked; return; }
+            if (IsGhost(p.Rooms[0].Id)) { _status = "В режиме MR пол невидим и не выбирается."; return; }
             _selection.SelectRoomPart(p.Rooms[0].Id, EditorSelection.PartFloor);
             _status = "Выбран пол.";
         }
@@ -1574,6 +1604,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (p.Rooms.Count == 0) return;
             string locked = LockReason(p.Rooms[0].Id);
             if (locked != null) { _status = "Нельзя выбрать потолок: " + locked; return; }
+            if (IsGhost(p.Rooms[0].Id)) { _status = "В режиме MR потолок невидим и не выбирается."; return; }
             _selection.SelectRoomPart(p.Rooms[0].Id, EditorSelection.PartCeiling);
             _status = "Выбран потолок.";
         }

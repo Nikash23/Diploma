@@ -32,7 +32,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             try
             {
                 _projects.Load(list[0].Id);
-                _status = "Открыт последний проект «" + _projects.Current.Name + "». Новая комната - на вкладке «Проект».";
+                _status = "Открыт последний проект «" + _projects.Current.Name + "». Все проекты - на вкладке «Проекты».";
                 return true;
             }
             catch (System.Exception ex)
@@ -57,24 +57,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         private void SaveNow()
         {
             if (_projects == null || !_projects.IsDirty) return;
-            try { _projects.SaveIfDirty(); }
+            try { _projects.SaveIfDirty(); _projectList = null; }
             catch (System.Exception ex) { _status = "Не удалось сохранить: " + ex.Message; Debug.LogWarning(_status); }
-        }
-
-        // Список сохранённых проектов (последние сверху) с кнопкой «Открыть».
-        private void AddProjectsList(System.Collections.Generic.List<MenuBlock> m)
-        {
-            var list = _projects.ListProjects();
-            if (!keepProjects) m.Add(MenuBlock.Label("Проекты хранятся во временной папке (keepProjects выключен) и пропадут после выхода."));
-            int shown = 0;
-            foreach (ProjectInfo info in list)
-            {
-                if (shown++ >= 8) { m.Add(MenuBlock.Label("…и ещё " + (list.Count - 8) + ".")); break; }
-                string id = info.Id;
-                bool open = _projects.Current != null && _projects.Current.Id == id;
-                string label = info.Name + " · " + info.UpdatedAt.ToLocalTime().ToString("dd.MM HH:mm") + SourceName(info.Source);
-                m.Add(MenuBlock.Button(open ? label + "  (открыт)" : label, () => OpenProject(id), !open, open));
-            }
         }
 
         private static string SourceName(ProjectSource source)
@@ -85,6 +69,12 @@ namespace XrInterior.ProjectData.UnityIntegration
                 case ProjectSource.Bim: return " · BIM";
                 default: return "";
             }
+        }
+
+        /// <summary>Открыть проект по id (из меню проектов C или другого экрана). Текущий перед этим сохраняется.</summary>
+        public void OpenProjectById(string id)
+        {
+            MenuInvoke(() => OpenProject(id));
         }
 
         private void OpenProject(string id)
@@ -101,6 +91,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 _status = "Проект не открылся: " + ex.Message;
                 return;
             }
+            _projectList = null;
             AttachCommands();
             _groupPicker.Clear();
             _measure.Clear();
