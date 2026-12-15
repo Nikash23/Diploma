@@ -135,6 +135,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         [Header("Реальное окружение (FR-105, FR-207)")]
         [Tooltip("true: нельзя поставить, переместить, повернуть или дублировать предмет внутрь реальной стены или крупного предмета. false: только предупреждение (красный цвет).")]
         public bool blockOnReality = true;
+        [Tooltip("Если предмет попал внутрь реального объекта: true - действие выполняется, предмет красный и появляется вопрос «Оставить здесь / Вернуть»; false - действие отклоняется (предмет остаётся на месте)")]
+        public bool confirmOnReality = true;
 
         private IRealityCollisionChecker _externalReality;
 
@@ -222,6 +224,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             IRealityCollisionChecker reality = ActiveReality;
             _tools.Reality = reality;
             _tools.BlockOnReality = blockOnReality && reality != null;
+            _tools.ConfirmOnReality = confirmOnReality;
         }
 
         // ---------- запуск ----------
@@ -1125,6 +1128,13 @@ namespace XrInterior.ProjectData.UnityIntegration
             string variant = ui.ActiveVariantName.Length > 0 ? " · " + ui.ActiveVariantName : "";
             top.Add(MenuBlock.Label(ui.Title + variant + SaveMark() + "   (стен " + ui.Walls + ", предметов " + ui.Objects + ")"));
             top.Add(MenuBlock.Status("» " + _status));
+            if (ConfirmPending)
+            {
+                top.Add(MenuBlock.Status("Внимание: " + _confirmText));
+                top.Add(MenuBlock.Row(
+                    MenuBlock.Button("Оставить здесь", KeepHere),
+                    MenuBlock.Button("Вернуть", PutBack)));
+            }
             if (_measure.Active)
                 top.Add(MenuBlock.Status("Измерение: " + (_measure.Last != null ? _measure.Last.Describe() + ". " : "") + _measure.Hint()));
             top.Add(MenuBlock.ColorLine(ui.SelectionColor, "Выбрано: " + ui.SelectionLabel
@@ -1561,7 +1571,55 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void Report(ToolResult r)
         {
-            _status = r.Message + (r.Warning != null ? " Красный: " + r.Warning : "");
+            ShowResult(r);
+        }
+
+        // ---------- подтверждение «внутри реального объекта» (FR-207) ----------
+        // Предмет не отскакивает: действие выполнено, предмет красный, а в шапке меню появляются кнопки
+        // «Оставить здесь» и «Вернуть» (= отмена этого действия). Любое следующее действие считается согласием.
+        private string _confirmText;
+        private int _confirmUndoCount = -1;
+        private string _confirmUndoName;
+
+        /// <summary>Показать результат инструмента (сообщение, предупреждение, при необходимости - вопрос).</summary>
+        public void ShowResult(ToolResult r)
+        {
+            if (r == null) return;
+            _status = r.Message + (r.Warning != null && !r.NeedsConfirmation ? " Красный: " + r.Warning : "");
+            if (r.NeedsConfirmation && _commands != null)
+            {
+                _confirmText = r.Warning;
+                _confirmUndoCount = _commands.UndoCount;
+                _confirmUndoName = _commands.NextUndoName;
+            }
+        }
+
+        private bool ConfirmPending
+        {
+            get
+            {
+                if (_confirmText == null) return false;
+                // Было другое действие или отмена - вопрос снимается (история могла упереться в предел, поэтому и имя).
+                if (_commands == null || _commands.UndoCount != _confirmUndoCount || _commands.NextUndoName != _confirmUndoName)
+                {
+                    _confirmText = null;
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        private void KeepHere()
+        {
+            _confirmText = null;
+            _status = "Оставлено. Предмет пересекается с реальным объектом и подсвечен красным.";
+        }
+
+        private void PutBack()
+        {
+            _confirmText = null;
+            if (_commands != null && _commands.CanUndo) _commands.Undo();
+            _status = "Возвращено на прежнее место.";
         }
 
         private bool ToolsReady()

@@ -435,7 +435,7 @@ namespace XrInterior.EditorXR
 
         private void Report(ToolResult r)
         {
-            _preview.Status = r.Message + (r.Warning != null ? " Красный: " + r.Warning : "");
+            _preview.ShowResult(r);   // при пересечении с реальным объектом редактор спросит «Оставить / Вернуть»
         }
 
         private string NameOf(string objectId)
