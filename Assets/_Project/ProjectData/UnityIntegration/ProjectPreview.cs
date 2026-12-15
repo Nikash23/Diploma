@@ -244,6 +244,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void Update()
         {
+            TickAutosave();
             bool changed = false;
             if (_pending != null)
             {
@@ -270,11 +271,24 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void OnDestroy()
         {
+            SaveNow();
             CleanStorage();
         }
 
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) SaveNow();
+        }
+
+        private void OnApplicationQuit()
+        {
+            SaveNow();
+        }
+
+        // Временная папка удаляется, только если проекты не хранятся (keepProjects выключен).
         private void CleanStorage()
         {
+            if (keepProjects) return;
             try { if (!string.IsNullOrEmpty(_storageDir) && Directory.Exists(_storageDir)) Directory.Delete(_storageDir, true); }
             catch (IOException) { }
         }
@@ -293,8 +307,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             try
             {
-                _catalog = CatalogService.FromFile(
-                    Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/catalog_sample.json"));
+                _catalog = CatalogLoader.Load();   // из Resources: так каталог есть и в шлеме
             }
             catch (Exception ex)
             {
@@ -303,13 +316,26 @@ namespace XrInterior.ProjectData.UnityIntegration
             }
             BuildCategories();
 
-            if (_projects != null) _projects.ProjectChanged -= Rebuild;
+            if (_projects != null)
+            {
+                _projects.ProjectChanged -= Rebuild;
+                _projects.SaveIfDirty();
+            }
             CleanStorage();
-            _storageDir = Path.Combine(Path.GetTempPath(), "xri_preview_" + Guid.NewGuid().ToString("N"));
+            // Проекты хранятся там же, где у приложения (ProjectServiceHost): переживают перезапуск и видны в меню C.
+            _storageDir = keepProjects
+                ? Path.Combine(Application.persistentDataPath, "Projects")
+                : Path.Combine(Path.GetTempPath(), "xri_preview_" + Guid.NewGuid().ToString("N"));
             _storage = new ProjectStorage(_storageDir);
             _projects = new ProjectService(_storage);
 
-            if (source == PreviewSource.ControlProject)
+            bool reopened = false;
+            if (keepProjects && openLastOnStart && !_startedOnce)
+                reopened = TryOpenLast();
+            _startedOnce = true;
+
+            if (reopened) { }
+            else if (source == PreviewSource.ControlProject)
             {
                 string path = Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/control_project.json");
                 if (!File.Exists(path)) { _status = "Не найден файл: " + path; return; }
@@ -321,7 +347,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 var spec = new RoomSpec { Name = "Комната", Template = template, Params = ParamsFor(template) };
                 try
                 {
-                    TemplateProjectBuilder.CreateFromTemplate(_projects, "Предпросмотр", spec);
+                    TemplateProjectBuilder.CreateFromTemplate(_projects, "Комната " + DateTime.Now.ToString("dd.MM HH:mm"), spec);
                     _status = "Создана комната: " + TemplateName(template) + ".";
                 }
                 catch (ArgumentException ex)
@@ -1077,7 +1103,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             menu.Page = _tab;
             string variant = ui.ActiveVariantName.Length > 0 ? " · " + ui.ActiveVariantName : "";
-            top.Add(MenuBlock.Label(ui.Title + variant + "   (стен " + ui.Walls + ", предметов " + ui.Objects + ")"));
+            top.Add(MenuBlock.Label(ui.Title + variant + SaveMark() + "   (стен " + ui.Walls + ", предметов " + ui.Objects + ")"));
             top.Add(MenuBlock.Status("» " + _status));
             if (_measure.Active)
                 top.Add(MenuBlock.Status("Измерение: " + (_measure.Last != null ? _measure.Last.Describe() + ". " : "") + _measure.Hint()));
@@ -1115,7 +1141,9 @@ namespace XrInterior.ProjectData.UnityIntegration
                     body.Add(MenuBlock.Space());
                     if (AddHeader(body, "scan", "Помещение по скану"))
                         AddScanSection(body);
-                    if (AddHeader(body, "room", "Комната и потолок"))
+                    if (AddHeader(body, "projects", "Мои проекты"))
+                        AddProjectsList(body);
+                    if (AddHeader(body, "room", "Новая комната и потолок"))
                         AddRoomSection(body);
                     if (AddHeader(body, "exchange", "Обмен с телефоном (Android)"))
                         AddExchangeSection(body);
@@ -1364,7 +1392,8 @@ namespace XrInterior.ProjectData.UnityIntegration
                     break;
             }
 
-            m.Add(MenuBlock.Button("Создать комнату заново (предметы пропадут)", () => { source = PreviewSource.NewTemplateRoom; BuildProject(); }));
+            m.Add(MenuBlock.Button("Создать новую комнату (новый проект)", () => { source = PreviewSource.NewTemplateRoom; BuildProject(); }));
+            m.Add(MenuBlock.Label("Текущий проект не пропадёт: он сохранён и есть в списке «Мои проекты»."));
             m.Add(MenuBlock.Space());
             m.Add(MenuBlock.Button(showCeiling ? "Скрыть потолок" : "Показать потолок", ToggleCeiling));
         }

@@ -29,6 +29,22 @@ namespace XrInterior.ProjectData.UnityIntegration
             Service = new ProjectService(new ProjectStorage(root));
         }
 
+        private CatalogService _catalog;
+
+        /// <summary>Каталог мебели и материалов (из Resources, работает и в шлеме). null - не загрузился, причина в Console.</summary>
+        public CatalogService Catalog
+        {
+            get
+            {
+                if (_catalog == null)
+                {
+                    try { _catalog = CatalogLoader.Load(); }
+                    catch (System.Exception ex) { Debug.LogWarning("Каталог не загружен: " + ex.Message); }
+                }
+                return _catalog;
+            }
+        }
+
         /// <summary>
         /// Папка обмена с другими устройствами (B-05): папка Exchange внутри persistentDataPath. На Quest и Android это
         /// Android/data/(имя пакета)/files/Exchange - её видно по USB с компьютера, туда кладут файлы с другого устройства.

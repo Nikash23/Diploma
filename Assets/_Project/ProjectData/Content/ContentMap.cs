@@ -31,6 +31,12 @@ namespace XrInterior.ProjectData
 
     public static class ContentMap
     {
+        /// <summary>
+        /// Каталог в Resources: файл ProjectData/Resources/catalog.json. Через Resources он попадает в сборку для Quest
+        /// и Android (путь Application.dataPath есть только в редакторе).
+        /// </summary>
+        public const string CatalogResource = "catalog";
+
         /// <summary>Папка префабов мебели в Resources: PrefabKey предмета каталога = "furniture/" + id.</summary>
         public const string FurnitureFolder = "furniture";
 

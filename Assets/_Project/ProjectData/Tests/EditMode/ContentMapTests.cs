@@ -11,7 +11,7 @@ namespace XrInterior.ProjectData.Tests
         private static CatalogService Load()
         {
             return CatalogService.FromFile(
-                Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/catalog_sample.json"));
+                Path.Combine(Application.dataPath, "_Project/ProjectData/Resources/catalog.json"));
         }
 
         [Test]

@@ -38,7 +38,7 @@ namespace XrInterior.ContentImport
 
         private static string CatalogPath
         {
-            get { return Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/catalog_sample.json"); }
+            get { return Path.Combine(Application.dataPath, "_Project/ProjectData/Resources/catalog.json"); }
         }
 
         // =====================================================================

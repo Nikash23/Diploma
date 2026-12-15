@@ -89,6 +89,9 @@ namespace XrInterior.ProjectData
         }
 
         /// <summary>Сохраняет, только если есть несохранённые изменения (вызывается при паузе и выходе).</summary>
+        /// <summary>В открытом проекте есть несохранённые изменения (для автосохранения и значка в меню).</summary>
+        public bool IsDirty { get { return Current != null && _dirty; } }
+
         public void SaveIfDirty()
         {
             if (Current != null && _dirty) Save();

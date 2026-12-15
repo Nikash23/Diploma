@@ -9,7 +9,7 @@ namespace XrInterior.ProjectData.Tests
     public class CatalogTests
     {
         private static string CatalogPath =>
-            Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/catalog_sample.json");
+            Path.Combine(Application.dataPath, "_Project/ProjectData/Resources/catalog.json");
 
         private static CatalogService Load() { return CatalogService.FromFile(CatalogPath); }
 

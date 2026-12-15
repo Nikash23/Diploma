@@ -191,7 +191,7 @@ namespace XrInterior.ProjectData.Tests
             try
             {
                 CatalogService catalog = CatalogService.FromFile(
-                    Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/catalog_sample.json"));
+                    Path.Combine(Application.dataPath, "_Project/ProjectData/Resources/catalog.json"));
 
                 var projects = new ProjectService(new ProjectStorage(dir));
                 TemplateProjectBuilder.CreateFromTemplate(projects, "T", new RoomSpec { Template = RoomTemplate.Rectangular });
