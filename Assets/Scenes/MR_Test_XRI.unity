@@ -589,6 +589,7 @@ GameObject:
   - component: {fileID: 766183785}
   - component: {fileID: 766183784}
   - component: {fileID: 766183786}
+  - component: {fileID: 766183787}
   m_Layer: 0
   m_Name: DemoSystem
   m_TagString: Untagged
@@ -655,6 +656,24 @@ MonoBehaviour:
   shadowMaterial: {fileID: 2100000, guid: 3bbe70d2f9f05344a81e8f5fd175caca, type: 2}
   shadowScale: 1.3
   shadowLift: 0.01
+--- !u!114 &766183787
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 766183783}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3b69fe4ffab170443a0b06c13cabbb23, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::XRInterior.Reality.ScanAlignDiagnostics
+  reality: {fileID: 0}
+  alignment: {fileID: 0}
+  outline: {fileID: 0}
+  preview: {fileID: 0}
+  interval: 3
+  duration: 30
 --- !u!1 &834061583
 GameObject:
   m_ObjectHideFlags: 0
