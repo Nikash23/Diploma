@@ -51,7 +51,7 @@ namespace XrInterior.ProjectData
         /// <summary>
         /// Создаёт проект из снимка сканирования, делает его текущим и сохраняет. (FR-007, B-03)
         /// Источник проекта - сканирование, снимок добавляется в SpaceSnapshots.
-        /// Room/Wall/Opening по снимку строятся в B-03 (пока не строятся).
+        /// По снимку строятся Room/Wall/Opening (ScanRoomBuilder, B-03).
         /// </summary>
         Project CreateFromScan(string name, SpaceSnapshot snapshot);
         /// <summary>

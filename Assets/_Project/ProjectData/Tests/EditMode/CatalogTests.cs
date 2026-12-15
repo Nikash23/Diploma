@@ -9,7 +9,7 @@ namespace XrInterior.ProjectData.Tests
     public class CatalogTests
     {
         private static string CatalogPath =>
-            Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/catalog_sample.json");
+            Path.Combine(Application.dataPath, "_Project/ProjectData/Resources/catalog.json");
 
         private static CatalogService Load() { return CatalogService.FromFile(CatalogPath); }
 
@@ -30,7 +30,7 @@ namespace XrInterior.ProjectData.Tests
         {
             CatalogService catalog = Load();
 
-            Assert.AreEqual(20, catalog.Search().Count);
+            Assert.AreEqual(21, catalog.Search().Count);   // 20 + телевизор из моделей C
             Assert.AreEqual(4, catalog.Search(null, "seating").Count);
 
             var byText = catalog.Search("стул");
@@ -57,7 +57,7 @@ namespace XrInterior.ProjectData.Tests
 
             CatalogItem sofa = catalog.GetItem("sofa_3seat_01");
             Assert.IsNotNull(sofa);
-            Assert.AreEqual(2.0f, sofa.Size.X, 0.0001f);
+            Assert.AreEqual(2.48f, sofa.Size.X, 0.0001f);   // размер модели C
             Assert.IsTrue(sofa.AlignToWall);
 
             Assert.IsNull(catalog.GetItem("net_takogo"));
@@ -81,7 +81,7 @@ namespace XrInterior.ProjectData.Tests
             var ceiling = catalog.GetMaterials(MaterialSurface.Ceiling);
             Assert.IsTrue(ceiling.Any(m => m.Id == "mat_ceiling_white_01"));
 
-            Assert.AreEqual(19, catalog.GetMaterials().Count);
+            Assert.AreEqual(35, catalog.GetMaterials().Count);   // 19 цветов + 16 текстурных
         }
 
         [Test]
