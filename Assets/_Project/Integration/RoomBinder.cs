@@ -81,12 +81,47 @@ namespace XrInterior.Integration
         // true - проект стоит по скану.
         private bool Evaluate()
         {
+            string before = Status;
+            bool result = EvaluateCore();
+            if (Status != before) Debug.Log("[B bind] " + (Bound ? "привязан: " : "НЕ привязан: ") + Status);
+            return result;
+        }
+
+        // Жёлтый контур A (ProjectOutline) - это контур ЭТОГО проекта, а не тестовой комнаты: по нему видно в MR,
+        // совпал ли проект со стенами. Для проекта по скану - контур пола скана (по лицу стен).
+        private string _outlineKey;
+
+        private void SyncOutline(Project p, SpaceSnapshot snap)
+        {
+            if (_outline == null || p == null) return;
+            IList<PlanPoint> pts = null;
+            string key = null;
+            if (snap != null && snap.FloorBoundary != null && snap.FloorBoundary.Count >= 3 && BuiltFromSnapshot(p, snap))
+            {
+                pts = snap.FloorBoundary;
+                key = p.Id + "|" + snap.Id;
+            }
+            else if (p.Rooms.Count > 0 && p.Rooms[0].Boundary.Count >= 3)
+            {
+                pts = p.Rooms[0].Boundary;
+                key = p.Id + "|" + p.Rooms[0].Id + "|" + p.Rooms[0].Boundary.Count;
+            }
+            if (pts == null || key == _outlineKey) return;
+            _outlineKey = key;
+            var corners = new List<Vector2>();
+            foreach (PlanPoint pt in pts) corners.Add(new Vector2(pt.X, pt.Z));
+            _outline.SetCorners(corners);
+        }
+
+        private bool EvaluateCore()
+        {
             Bound = false;
             if (_preview == null || _alignment == null) return false;
             Project p = _preview.Projects != null ? _preview.Projects.Current : null;
             if (p == null) { Release("проект не открыт"); return false; }
 
             SpaceSnapshot snap = Latest(p);
+            SyncOutline(p, snap);
             if (snap == null) { Release("в проекте нет скана, привязка калибровкой A"); return false; }
             if (!BuiltFromSnapshot(p, snap)) { Release("помещение проекта не по скану, привязка калибровкой A"); return false; }
 
