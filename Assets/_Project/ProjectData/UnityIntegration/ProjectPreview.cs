@@ -61,7 +61,24 @@ namespace XrInterior.ProjectData.UnityIntegration
             { "mat_leather_black_01", new Color(0.10f, 0.09f, 0.09f) },
             { "mat_metal_01", new Color(0.75f, 0.77f, 0.80f) },
             { "mat_glass_01", new Color(0.65f, 0.85f, 0.95f) },
-            { "mat_wood_door_01", new Color(0.50f, 0.34f, 0.18f) }
+            { "mat_wood_door_01", new Color(0.50f, 0.34f, 0.18f) },
+            // Текстурные материалы C: цвет - на случай, если текстуры ещё не импортированы (ContentLibrary).
+            { "mat_tex_metal_01", new Color(0.62f, 0.64f, 0.66f) },
+            { "mat_tex_metal_02", new Color(0.55f, 0.56f, 0.58f) },
+            { "mat_tex_metal_03", new Color(0.70f, 0.68f, 0.64f) },
+            { "mat_tex_metal_04", new Color(0.45f, 0.46f, 0.48f) },
+            { "mat_tex_plastic_01", new Color(0.92f, 0.92f, 0.90f) },
+            { "mat_tex_plastic_02", new Color(0.20f, 0.20f, 0.22f) },
+            { "mat_tex_plastic_03", new Color(0.80f, 0.30f, 0.25f) },
+            { "mat_tex_plastic_04", new Color(0.30f, 0.45f, 0.70f) },
+            { "mat_tex_wall_01", new Color(0.86f, 0.83f, 0.78f) },
+            { "mat_tex_wall_02", new Color(0.78f, 0.76f, 0.72f) },
+            { "mat_tex_wall_03", new Color(0.72f, 0.40f, 0.32f) },
+            { "mat_tex_wall_04", new Color(0.60f, 0.60f, 0.60f) },
+            { "mat_tex_wood_01", new Color(0.66f, 0.47f, 0.28f) },
+            { "mat_tex_wood_02", new Color(0.55f, 0.38f, 0.22f) },
+            { "mat_tex_wood_03", new Color(0.78f, 0.62f, 0.42f) },
+            { "mat_tex_wood_04", new Color(0.40f, 0.27f, 0.16f) }
         };
 
         private static Color MaterialColor(string materialId)
@@ -227,6 +244,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void Update()
         {
+            TickAutosave();
             bool changed = false;
             if (_pending != null)
             {
@@ -253,11 +271,24 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void OnDestroy()
         {
+            SaveNow();
             CleanStorage();
         }
 
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) SaveNow();
+        }
+
+        private void OnApplicationQuit()
+        {
+            SaveNow();
+        }
+
+        // Временная папка удаляется, только если проекты не хранятся (keepProjects выключен).
         private void CleanStorage()
         {
+            if (keepProjects) return;
             try { if (!string.IsNullOrEmpty(_storageDir) && Directory.Exists(_storageDir)) Directory.Delete(_storageDir, true); }
             catch (IOException) { }
         }
@@ -276,8 +307,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             try
             {
-                _catalog = CatalogService.FromFile(
-                    Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/catalog_sample.json"));
+                _catalog = CatalogLoader.Load();   // из Resources: так каталог есть и в шлеме
             }
             catch (Exception ex)
             {
@@ -286,13 +316,26 @@ namespace XrInterior.ProjectData.UnityIntegration
             }
             BuildCategories();
 
-            if (_projects != null) _projects.ProjectChanged -= Rebuild;
+            if (_projects != null)
+            {
+                _projects.ProjectChanged -= Rebuild;
+                _projects.SaveIfDirty();
+            }
             CleanStorage();
-            _storageDir = Path.Combine(Path.GetTempPath(), "xri_preview_" + Guid.NewGuid().ToString("N"));
+            // Проекты хранятся там же, где у приложения (ProjectServiceHost): переживают перезапуск и видны в меню C.
+            _storageDir = keepProjects
+                ? Path.Combine(Application.persistentDataPath, "Projects")
+                : Path.Combine(Path.GetTempPath(), "xri_preview_" + Guid.NewGuid().ToString("N"));
             _storage = new ProjectStorage(_storageDir);
             _projects = new ProjectService(_storage);
 
-            if (source == PreviewSource.ControlProject)
+            bool reopened = false;
+            if (keepProjects && openLastOnStart && !_startedOnce)
+                reopened = TryOpenLast();
+            _startedOnce = true;
+
+            if (reopened) { }
+            else if (source == PreviewSource.ControlProject)
             {
                 string path = Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/control_project.json");
                 if (!File.Exists(path)) { _status = "Не найден файл: " + path; return; }
@@ -304,7 +347,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 var spec = new RoomSpec { Name = "Комната", Template = template, Params = ParamsFor(template) };
                 try
                 {
-                    TemplateProjectBuilder.CreateFromTemplate(_projects, "Предпросмотр", spec);
+                    TemplateProjectBuilder.CreateFromTemplate(_projects, "Комната " + DateTime.Now.ToString("dd.MM HH:mm"), spec);
                     _status = "Создана комната: " + TemplateName(template) + ".";
                 }
                 catch (ArgumentException ex)
@@ -513,7 +556,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             body.transform.SetParent(root.transform, false);
             body.transform.localPosition = new Vector3(0f, baseY + w.Height / 2f, 0f);
             body.transform.localScale = new Vector3(len + w.Thickness, w.Height, w.Thickness);
-            body.GetComponent<Renderer>().material.color = color;
+            // Текстура повторяется раз в метр (у куба UV на всю грань, поэтому повтор = размер стены).
+            ContentLibrary.Apply(body.GetComponent<Renderer>(), wallMaterial, color, new Vector2(len + w.Thickness, w.Height));
 
             // Стена не твёрдая: игрок проходит сквозь неё, как и раньше. Коллайдер-триггер нужен только лучу выбора.
             body.GetComponent<Collider>().isTrigger = true;
@@ -599,10 +643,51 @@ namespace XrInterior.ProjectData.UnityIntegration
             body.transform.localScale = size;
             body.GetComponent<Renderer>().material.color = color;
 
+            // Модель C (B-08): если префаб есть, блок становится невидимым (остаётся коллайдером для хвата),
+            // а при пересечении - полупрозрачной красной оболочкой поверх модели.
+            GameObject prefab = item != null ? ContentLibrary.GetPrefab(item.PrefabKey) : null;
+            if (prefab != null && item.Placement == PlacementRule.Floor)
+            {
+                GameObject model = Instantiate(prefab, root.transform, false);
+                model.name = "Модель";
+                foreach (Collider c in model.GetComponentsInChildren<Collider>()) DestroyImmediate(c);   // хват - за блок
+                if (objectMaterial != null)
+                {
+                    Material textured = ContentLibrary.GetMaterial(objectMaterial);
+                    foreach (Renderer r in model.GetComponentsInChildren<Renderer>())
+                    {
+                        if (textured != null)
+                        {
+                            var shared = new Material[r.sharedMaterials.Length];
+                            for (int i = 0; i < shared.Length; i++) shared[i] = textured;
+                            r.sharedMaterials = shared;
+                        }
+                        else r.material.color = baseColor;
+                    }
+                }
+                Renderer shell = body.GetComponent<Renderer>();
+                if (collides) MakeTransparent(shell.material, new Color(0.95f, 0.2f, 0.2f, 0.35f));
+                else shell.enabled = false;
+            }
+
             // Жёлтый маркер над выбранным предметом (едет вместе с ним).
             MakeMarker(o.Id, root.transform, localCenter + Vector3.up * (size.y / 2f + 0.25f), 0.15f);
 
             if (ObjectViewBuilt != null) ObjectViewBuilt(root, o);
+        }
+
+        // Полупрозрачный материал URP Lit (для красной оболочки над моделью при пересечении).
+        private static void MakeTransparent(Material m, Color color)
+        {
+            m.SetFloat("_Surface", 1f);   // Transparent
+            m.SetFloat("_Blend", 0f);     // Alpha
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetInt("_ZWrite", 0);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            m.color = color;
         }
 
         private void DrawLight(ProjectLight l)
@@ -621,7 +706,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             string floorMaterial = MaterialRules.GetMaterialId(_projects.Current, r.Id, MaterialSlots.Floor);
             Color color = floorMaterial != null ? MaterialColor(floorMaterial) : new Color(0.40f, 0.40f, 0.46f);
-            DrawPlane(r, "Пол ", r.Elevation, true, color, true, EditorSelection.PartFloor, visible);
+            DrawPlane(r, "Пол ", r.Elevation, true, color, true, EditorSelection.PartFloor, visible, floorMaterial);
         }
 
         // Потолок виден только снизу: сверху его нет, и камеру предпросмотра он не закрывает.
@@ -629,12 +714,12 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             string ceilingMaterial = MaterialRules.GetMaterialId(_projects.Current, r.Id, MaterialSlots.Ceiling);
             Color color = ceilingMaterial != null ? MaterialColor(ceilingMaterial) : new Color(0.93f, 0.93f, 0.95f);
-            DrawPlane(r, "Потолок ", r.Elevation + r.Height, false, color, false, EditorSelection.PartCeiling);
+            DrawPlane(r, "Потолок ", r.Elevation + r.Height, false, color, false, EditorSelection.PartCeiling, true, ceilingMaterial);
         }
 
         // Плоскость по контуру помещения. facesUp = true: видна сверху (пол); false: видна снизу (потолок).
         private void DrawPlane(Room r, string namePrefix, float y, bool facesUp, Color color, bool solid, string part,
-            bool visible = true)
+            bool visible = true, string materialId = null)
         {
             var pts = new List<Vector2>();
             foreach (PlanPoint pt in r.Boundary) pts.Add(new Vector2(pt.X, pt.Z));
@@ -644,10 +729,12 @@ namespace XrInterior.ProjectData.UnityIntegration
             int n = pts.Count;
             var verts = new Vector3[n];
             var normals = new Vector3[n];
+            var uvs = new Vector2[n];   // UV в метрах: текстура материала повторяется раз в метр
             for (int i = 0; i < n; i++)
             {
                 verts[i] = new Vector3(pts[i].x, y, pts[i].y);
                 normals[i] = facesUp ? Vector3.up : Vector3.down;
+                uvs[i] = new Vector2(pts[i].x, pts[i].y);
             }
 
             var indices = new int[tris.Length];
@@ -662,6 +749,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             mesh.vertices = verts;
             mesh.triangles = indices;
             mesh.normals = normals;
+            mesh.uv = uvs;
+            mesh.RecalculateTangents();   // нужно для карты нормалей текстурного материала
             mesh.RecalculateBounds();
 
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -672,7 +761,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             DestroyImmediate(go.GetComponent<Collider>());   // сразу, чтобы лишний коллайдер куба не попал в XR-надстройку
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
             if (solid) go.AddComponent<MeshCollider>().sharedMesh = mesh;   // твёрдый пол: на нём стоит XR-риг
-            go.GetComponent<Renderer>().material.color = color;
+            ContentLibrary.Apply(go.GetComponent<Renderer>(), materialId, color, Vector2.one);
             if (!visible)
             {
                 go.name += " (скрыт)";
@@ -720,7 +809,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private readonly List<CategoryUi> _categories = new List<CategoryUi>();
         private int _categoryIndex;
         private bool _wallsAll;
-        private readonly HashSet<string> _closed = new HashSet<string> { "room", "reality" };
+        private readonly HashSet<string> _closed = new HashSet<string> { "room", "reality", "exchange" };
         private Vector2 _scroll;
         private GUIStyle _label, _statusLabel, _button, _rowButton, _header, _swatchDark, _swatchLight, _toggle;
 
@@ -965,6 +1054,40 @@ namespace XrInterior.ProjectData.UnityIntegration
             return MenuBlock.Stepper(title, value.ToString("0.0") + " м", () => set(lower), () => set(upper));
         }
 
+        // ---------- вкладки меню ----------
+        // Меню разбито на вкладки, чтобы не листать один длинный список. Сверху всегда видны: проект, сообщение,
+        // выбранный элемент (нажатие открывает «Правку»), «Отменить» / «Повторить» и сами вкладки.
+
+        private const string TabEdit = "edit";
+        private const string TabAdd = "add";
+        private const string TabLayers = "layers";
+        private const string TabMeasure = "measure";
+        private const string TabVariants = "variants";
+        private const string TabProject = "project";
+
+        private string _tab = TabEdit;
+
+        /// <summary>Открытая вкладка меню.</summary>
+        public string Tab { get { return _tab; } }
+
+        /// <summary>Открыть вкладку меню (edit, add, layers, measure, variants, project).</summary>
+        public void OpenTab(string tab)
+        {
+            if (string.IsNullOrEmpty(tab)) return;
+            _tab = tab;
+        }
+
+        private MenuBlock TabButton(string tab, string title)
+        {
+            string t = tab;
+            return MenuBlock.Button(title, () => OpenTab(t), true, _tab == tab);
+        }
+
+        private static MenuBlock Title(string text)
+        {
+            return MenuBlock.Status(text);
+        }
+
         private MenuModel BuildMenu(UiState ui)
         {
             var menu = new MenuModel();
@@ -978,66 +1101,80 @@ namespace XrInterior.ProjectData.UnityIntegration
                 return menu;
             }
 
-            top.Add(MenuBlock.Label("Проект: " + ui.Title));
-            if (ui.ActiveVariantName.Length > 0)
-                top.Add(MenuBlock.Label("Вариант планировки: " + ui.ActiveVariantName + " (" + ui.Variants.Count + " всего)"));
-            top.Add(MenuBlock.Label("Стен: " + ui.Walls + "   Предметов: " + ui.Objects + "   Команд в истории: " + ui.UndoCount));
+            menu.Page = _tab;
+            string variant = ui.ActiveVariantName.Length > 0 ? " · " + ui.ActiveVariantName : "";
+            top.Add(MenuBlock.Label(ui.Title + variant + SaveMark() + "   (стен " + ui.Walls + ", предметов " + ui.Objects + ")"));
             top.Add(MenuBlock.Status("» " + _status));
             if (_measure.Active)
                 top.Add(MenuBlock.Status("Измерение: " + (_measure.Last != null ? _measure.Last.Describe() + ". " : "") + _measure.Hint()));
-
-            // Цветовая полоса: пол и потолок (нажатие выбирает их) и выбранный элемент.
-            if (ui.HasRoom)
-            {
-                top.Add(MenuBlock.ColorLine(ui.FloorColor, "Пол: " + ui.FloorText, SelectFloor));
-                top.Add(MenuBlock.ColorLine(ui.CeilingColor, "Потолок: " + ui.CeilingText, SelectCeiling));
-            }
             top.Add(MenuBlock.ColorLine(ui.SelectionColor, "Выбрано: " + ui.SelectionLabel
-                + (ui.Kind != SelectionKind.None ? " - " + ui.SelectionMaterialText : ""), null));
+                + (ui.Kind != SelectionKind.None ? " - " + ui.SelectionMaterialText : ""), () => OpenTab(TabEdit)));
+            top.Add(MenuBlock.Row(
+                MenuBlock.Button("Отменить", UndoAction, ui.CanUndo),
+                MenuBlock.Button("Повторить", RedoAction, ui.CanRedo)));
+            top.Add(MenuBlock.Row(TabButton(TabEdit, "Правка"), TabButton(TabAdd, "Добавить"), TabButton(TabLayers, "Слои")));
+            top.Add(MenuBlock.Row(TabButton(TabMeasure, "Измерить"), TabButton(TabVariants, "Варианты"), TabButton(TabProject, "Проект")));
 
-            if (AddHeader(body, "select", "Выбор"))
+            switch (_tab)
             {
-                body.Add(MenuBlock.Row(
-                    MenuBlock.Button("← Предмет", () => SelectCycle(SelectionKind.Object, -1)),
-                    MenuBlock.Button("Предмет →", () => SelectCycle(SelectionKind.Object, 1))));
-                body.Add(MenuBlock.Row(
-                    MenuBlock.Button("← Стена", () => SelectCycle(SelectionKind.Wall, -1)),
-                    MenuBlock.Button("Стена →", () => SelectCycle(SelectionKind.Wall, 1))));
-                body.Add(MenuBlock.Row(
-                    MenuBlock.Button("Пол", SelectFloor, ui.HasRoom),
-                    MenuBlock.Button("Потолок", SelectCeiling, ui.HasRoom),
-                    MenuBlock.Button("Снять выбор", _selection.Clear, ui.Kind != SelectionKind.None)));
-            }
+                case TabAdd:
+                    AddAddSection(body, ui);
+                    break;
 
-            if (AddHeader(body, "selected", "Выбранный элемент: " + ui.SelectionLabel))
-                AddSelectedSection(body, ui);
+                case TabLayers:
+                    AddLayersSection(body, ui);
+                    break;
 
-            if (AddHeader(body, "add", "Добавить"))
-                AddAddSection(body, ui);
+                case TabMeasure:
+                    AddMeasureSection(body);
+                    break;
 
-            if (AddHeader(body, "variants", "Варианты планировки"))
-                AddVariantsSection(body, ui);
+                case TabVariants:
+                    AddVariantsSection(body, ui);
+                    break;
 
-            if (AddHeader(body, "layers", "Слои и группы"))
-                AddLayersSection(body, ui);
+                case TabProject:
+                    body.Add(Title("Сохранение"));
+                    body.Add(MenuBlock.Button("Сохранить и открыть заново", ReopenFromDisk));
+                    if (ui.CanUndo) body.Add(MenuBlock.Label("Последнее действие: " + ui.UndoName + ". Действий в истории: " + ui.UndoCount + "."));
 
-            if (AddHeader(body, "measure", "Измерение и размеры комнаты"))
-                AddMeasureSection(body);
+                    body.Add(MenuBlock.Space());
+                    if (AddHeader(body, "scan", "Помещение по скану"))
+                        AddScanSection(body);
+                    if (AddHeader(body, "projects", "Мои проекты"))
+                        AddProjectsList(body);
+                    if (AddHeader(body, "room", "Новая комната и потолок"))
+                        AddRoomSection(body);
+                    if (AddHeader(body, "exchange", "Обмен с телефоном (Android)"))
+                        AddExchangeSection(body);
+                    if (AddHeader(body, "reality", "Реальная геометрия (имитация скана)"))
+                    {
+                        body.Add(MenuBlock.Button(_fakeReality ? "Убрать «реальный стол»" : "Показать «реальный стол»", ToggleReality));
+                        body.Add(MenuBlock.Label("Предмет, который пересекается с «реальным столом», становится красным (как и при пересечении со стеной или другим предметом)."));
+                    }
+                    break;
 
-            if (AddHeader(body, "room", "Комната и потолок"))
-                AddRoomSection(body);
-
-            if (AddHeader(body, "reality", "Реальная геометрия (имитация скана)"))
-            {
-                body.Add(MenuBlock.Button(_fakeReality ? "Убрать «реальный стол»" : "Показать «реальный стол»", ToggleReality));
-                body.Add(MenuBlock.Label("Предмет, который пересекается с «реальным столом», становится красным (как и при пересечении со стеной или другим предметом)."));
-            }
-
-            if (AddHeader(body, "history", "История и сохранение"))
-            {
-                body.Add(MenuBlock.Button("Отменить" + (ui.CanUndo ? ": " + ui.UndoName : ""), UndoAction, ui.CanUndo));
-                body.Add(MenuBlock.Button("Повторить" + (ui.CanRedo ? ": " + ui.RedoName : ""), RedoAction, ui.CanRedo));
-                body.Add(MenuBlock.Button("Сохранить и открыть заново", ReopenFromDisk));
+                default:   // «Правка»: выбор и действия с выбранным
+                    body.Add(Title("Выбрать"));
+                    body.Add(MenuBlock.Row(
+                        MenuBlock.Button("← Предмет", () => SelectCycle(SelectionKind.Object, -1)),
+                        MenuBlock.Button("Предмет →", () => SelectCycle(SelectionKind.Object, 1))));
+                    body.Add(MenuBlock.Row(
+                        MenuBlock.Button("← Стена", () => SelectCycle(SelectionKind.Wall, -1)),
+                        MenuBlock.Button("Стена →", () => SelectCycle(SelectionKind.Wall, 1))));
+                    body.Add(MenuBlock.Row(
+                        MenuBlock.Button("Пол", SelectFloor, ui.HasRoom),
+                        MenuBlock.Button("Потолок", SelectCeiling, ui.HasRoom),
+                        MenuBlock.Button("Снять выбор", _selection.Clear, ui.Kind != SelectionKind.None)));
+                    if (ui.HasRoom)
+                    {
+                        body.Add(MenuBlock.ColorLine(ui.FloorColor, "Пол: " + ui.FloorText, SelectFloor));
+                        body.Add(MenuBlock.ColorLine(ui.CeilingColor, "Потолок: " + ui.CeilingText, SelectCeiling));
+                    }
+                    body.Add(MenuBlock.Space());
+                    body.Add(Title(ui.Kind == SelectionKind.None ? "Выбранный элемент" : "Выбрано: " + ui.SelectionLabel));
+                    AddSelectedSection(body, ui);
+                    break;
             }
 
             return menu;
@@ -1047,7 +1184,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             if (ui.Kind == SelectionKind.None)
             {
-                m.Add(MenuBlock.Label("Выберите предмет, стену, пол или потолок: кнопками в блоке «Выбор» или (в VR) лучом контроллера."));
+                m.Add(MenuBlock.Label("Выберите предмет, стену, пол или потолок: кнопками выше или (в VR) лучом контроллера."));
                 return;
             }
 
@@ -1255,7 +1392,8 @@ namespace XrInterior.ProjectData.UnityIntegration
                     break;
             }
 
-            m.Add(MenuBlock.Button("Создать комнату заново (предметы пропадут)", () => { source = PreviewSource.NewTemplateRoom; BuildProject(); }));
+            m.Add(MenuBlock.Button("Создать новую комнату (новый проект)", () => { source = PreviewSource.NewTemplateRoom; BuildProject(); }));
+            m.Add(MenuBlock.Label("Текущий проект не пропадёт: он сохранён и есть в списке «Мои проекты»."));
             m.Add(MenuBlock.Space());
             m.Add(MenuBlock.Button(showCeiling ? "Скрыть потолок" : "Показать потолок", ToggleCeiling));
         }

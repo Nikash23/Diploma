@@ -12,7 +12,7 @@ namespace XrInterior.ProjectData.Tests
         private static CatalogService Catalog()
         {
             return CatalogService.FromFile(
-                Path.Combine(Application.dataPath, "_Project/ProjectData/Samples/catalog_sample.json"));
+                Path.Combine(Application.dataPath, "_Project/ProjectData/Resources/catalog.json"));
         }
 
         // Комната 4 x 3 м; стены: [0] южная (0,0)-(4,0), [1] восточная, [2] северная (4,3)-(0,3), [3] западная.

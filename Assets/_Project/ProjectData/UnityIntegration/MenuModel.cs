@@ -113,9 +113,13 @@ namespace XrInterior.ProjectData.UnityIntegration
         public readonly List<MenuBlock> Top = new List<MenuBlock>();
         public readonly List<MenuBlock> Body = new List<MenuBlock>();
 
+        /// <summary>Открытая вкладка. Когда она меняется, панель прокручивает список к началу.</summary>
+        public string Page { get; set; }
+
         public bool SameAs(MenuModel other)
         {
-            return other != null && MenuBlock.SameBlocks(Top, other.Top) && MenuBlock.SameBlocks(Body, other.Body);
+            return other != null && Page == other.Page
+                && MenuBlock.SameBlocks(Top, other.Top) && MenuBlock.SameBlocks(Body, other.Body);
         }
     }
 }

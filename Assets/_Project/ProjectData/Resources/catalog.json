@@ -27,15 +27,23 @@
       "name": "Офисный стул",
       "categoryId": "seating",
       "size": {
-        "x": 0.55,
-        "y": 0.9,
-        "z": 0.55
+        "x": 0.65,
+        "y": 0.84,
+        "z": 0.64
       },
       "prefabKey": "furniture/chair_office_01",
       "allowedMaterialIds": [
         "mat_fabric_grey_01",
         "mat_leather_black_01",
-        "mat_metal_01"
+        "mat_metal_01",
+        "mat_tex_plastic_01",
+        "mat_tex_plastic_02",
+        "mat_tex_plastic_03",
+        "mat_tex_plastic_04",
+        "mat_tex_metal_01",
+        "mat_tex_metal_02",
+        "mat_tex_metal_03",
+        "mat_tex_metal_04"
       ],
       "placement": "floor",
       "alignToWall": false
@@ -45,14 +53,22 @@
       "name": "Деревянный стул",
       "categoryId": "seating",
       "size": {
-        "x": 0.45,
-        "y": 0.85,
-        "z": 0.5
+        "x": 0.6,
+        "y": 0.97,
+        "z": 0.67
       },
       "prefabKey": "furniture/chair_wood_01",
       "allowedMaterialIds": [
         "mat_wood_oak_01",
-        "mat_wood_walnut_01"
+        "mat_wood_walnut_01",
+        "mat_tex_wood_01",
+        "mat_tex_wood_02",
+        "mat_tex_wood_03",
+        "mat_tex_wood_04",
+        "mat_tex_plastic_01",
+        "mat_tex_plastic_02",
+        "mat_tex_plastic_03",
+        "mat_tex_plastic_04"
       ],
       "placement": "floor",
       "alignToWall": false
@@ -62,9 +78,9 @@
       "name": "Диван трёхместный",
       "categoryId": "seating",
       "size": {
-        "x": 2.0,
-        "y": 0.85,
-        "z": 0.9
+        "x": 2.48,
+        "y": 0.75,
+        "z": 1.05
       },
       "prefabKey": "furniture/sofa_3seat_01",
       "allowedMaterialIds": [
@@ -93,18 +109,30 @@
     },
     {
       "id": "table_desk_01",
-      "name": "Письменный стол",
+      "name": "Письменный стол с монитором",
       "categoryId": "tables",
       "size": {
-        "x": 1.4,
-        "y": 0.75,
-        "z": 0.7
+        "x": 1.32,
+        "y": 1.14,
+        "z": 0.8
       },
       "prefabKey": "furniture/table_desk_01",
       "allowedMaterialIds": [
         "mat_wood_oak_01",
         "mat_wood_walnut_01",
-        "mat_metal_01"
+        "mat_metal_01",
+        "mat_tex_wood_01",
+        "mat_tex_wood_02",
+        "mat_tex_wood_03",
+        "mat_tex_wood_04",
+        "mat_tex_metal_01",
+        "mat_tex_metal_02",
+        "mat_tex_metal_03",
+        "mat_tex_metal_04",
+        "mat_tex_plastic_01",
+        "mat_tex_plastic_02",
+        "mat_tex_plastic_03",
+        "mat_tex_plastic_04"
       ],
       "placement": "floor",
       "alignToWall": true
@@ -132,14 +160,18 @@
       "name": "Обеденный стол",
       "categoryId": "tables",
       "size": {
-        "x": 1.6,
-        "y": 0.75,
-        "z": 0.9
+        "x": 1.23,
+        "y": 0.69,
+        "z": 1.22
       },
       "prefabKey": "furniture/table_dining_01",
       "allowedMaterialIds": [
         "mat_wood_oak_01",
-        "mat_wood_walnut_01"
+        "mat_wood_walnut_01",
+        "mat_tex_wood_01",
+        "mat_tex_wood_02",
+        "mat_tex_wood_03",
+        "mat_tex_wood_04"
       ],
       "placement": "floor",
       "alignToWall": false
@@ -355,6 +387,29 @@
       ],
       "placement": "floor",
       "alignToWall": false
+    },
+    {
+      "id": "tv_stand_01",
+      "name": "Телевизор на тумбе",
+      "categoryId": "decor",
+      "size": {
+        "x": 1.98,
+        "y": 1.71,
+        "z": 0.52
+      },
+      "prefabKey": "furniture/tv_stand_01",
+      "allowedMaterialIds": [
+        "mat_tex_wood_01",
+        "mat_tex_wood_02",
+        "mat_tex_wood_03",
+        "mat_tex_wood_04",
+        "mat_tex_plastic_01",
+        "mat_tex_plastic_02",
+        "mat_tex_plastic_03",
+        "mat_tex_plastic_04"
+      ],
+      "placement": "floor",
+      "alignToWall": true
     }
   ],
   "materials": [
@@ -498,6 +553,122 @@
       "id": "mat_wood_door_01",
       "name": "Дерево двери",
       "surfaces": [
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_metal_01",
+      "name": "Металл 1 (текстура)",
+      "surfaces": [
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_metal_02",
+      "name": "Металл 2 (текстура)",
+      "surfaces": [
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_metal_03",
+      "name": "Металл 3 (текстура)",
+      "surfaces": [
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_metal_04",
+      "name": "Металл 4 (текстура)",
+      "surfaces": [
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_plastic_01",
+      "name": "Пластик 1 (текстура)",
+      "surfaces": [
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_plastic_02",
+      "name": "Пластик 2 (текстура)",
+      "surfaces": [
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_plastic_03",
+      "name": "Пластик 3 (текстура)",
+      "surfaces": [
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_plastic_04",
+      "name": "Пластик 4 (текстура)",
+      "surfaces": [
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_wall_01",
+      "name": "Стена 1 (текстура)",
+      "surfaces": [
+        "wall"
+      ]
+    },
+    {
+      "id": "mat_tex_wall_02",
+      "name": "Стена 2 (текстура)",
+      "surfaces": [
+        "wall"
+      ]
+    },
+    {
+      "id": "mat_tex_wall_03",
+      "name": "Стена 3 (текстура)",
+      "surfaces": [
+        "wall"
+      ]
+    },
+    {
+      "id": "mat_tex_wall_04",
+      "name": "Стена 4 (текстура)",
+      "surfaces": [
+        "wall"
+      ]
+    },
+    {
+      "id": "mat_tex_wood_01",
+      "name": "Дерево 1 (текстура)",
+      "surfaces": [
+        "floor",
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_wood_02",
+      "name": "Дерево 2 (текстура)",
+      "surfaces": [
+        "floor",
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_wood_03",
+      "name": "Дерево 3 (текстура)",
+      "surfaces": [
+        "floor",
+        "object"
+      ]
+    },
+    {
+      "id": "mat_tex_wood_04",
+      "name": "Дерево 4 (текстура)",
+      "surfaces": [
+        "floor",
         "object"
       ]
     }
