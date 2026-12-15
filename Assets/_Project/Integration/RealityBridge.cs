@@ -171,11 +171,15 @@ namespace XrInterior.Integration
 
                 // Привязка к стенам и подсветка настоящих предметов: один служебный объект на сцену (вне ProjectRoot,
                 // потому что ProjectRoot A выключает, пока проект не привязан).
-                var host = new GameObject("B: привязка к комнате");
-                RoomBinder binder = host.AddComponent<RoomBinder>();
-                binder.Init(preview, reality);
-                preview.RoomBinding = binder;
-                host.AddComponent<RealHitHighlighter>().Init(preview, reality);
+                RoomBinder existing = preview.RoomBinding as RoomBinder;
+                if (existing == null)   // ещё не подключено (Unity-сравнение: уничтоженный объект тоже null)
+                {
+                    var host = new GameObject("B: привязка к комнате");
+                    RoomBinder binder = host.AddComponent<RoomBinder>();
+                    binder.Init(preview, reality);
+                    preview.RoomBinding = binder;
+                    host.AddComponent<RealHitHighlighter>().Init(preview, reality);
+                }
             }
 
             ModeService mode = UnityEngine.Object.FindFirstObjectByType<ModeService>(FindObjectsInactive.Include);
