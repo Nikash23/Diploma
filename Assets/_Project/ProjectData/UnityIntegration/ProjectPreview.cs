@@ -137,6 +137,10 @@ namespace XrInterior.ProjectData.UnityIntegration
         public bool blockOnReality = true;
         [Tooltip("Если предмет попал внутрь реального объекта: true - действие выполняется, предмет красный и появляется вопрос «Оставить здесь / Вернуть»; false - действие отклоняется (предмет остаётся на месте)")]
         public bool confirmOnReality = true;
+        [Tooltip("Строгий режим FR-207 (запрет или вопрос). false (по умолчанию): в MR предмет можно поставить куда угодно, "
+                 + "при пересечении с реальным объектом он просто становится красным, а настоящий предмет подсвечивается. "
+                 + "Флаг blockOnReality, который ставит A, без этой галочки не запрещает.")]
+        public bool strictReality = false;
 
         private IRealityCollisionChecker _externalReality;
 
@@ -223,7 +227,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (_tools == null) return;
             IRealityCollisionChecker reality = ActiveReality;
             _tools.Reality = reality;
-            _tools.BlockOnReality = blockOnReality && reality != null;
+            // Реальность всегда проверяется (красный цвет), а запрещает или спрашивает - только в строгом режиме.
+            _tools.BlockOnReality = strictReality && blockOnReality && reality != null;
             _tools.ConfirmOnReality = confirmOnReality;
         }
 
@@ -1173,6 +1178,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             string variant = ui.ActiveVariantName.Length > 0 ? " · " + ui.ActiveVariantName : "";
             top.Add(MenuBlock.Label(ui.Title + variant + SaveMark() + "   (стен " + ui.Walls + ", предметов " + ui.Objects + ")"));
             top.Add(MenuBlock.Status("» " + _status));
+            if (mixedReality && RoomBinding != null && !RoomBinding.Bound)
+                top.Add(MenuBlock.Status("Привязка к комнате: " + RoomBinding.Status));
             if (ConfirmPending)
             {
                 top.Add(MenuBlock.Status("Внимание: " + _confirmText));
