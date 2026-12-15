@@ -142,6 +142,9 @@ namespace XrInterior.ProjectData.UnityIntegration
                  + "Флаг blockOnReality, который ставит A, без этой галочки не запрещает.")]
         public bool strictReality = false;
 
+        /// <summary>Версия редактора B: видна в шапке меню, чтобы в шлеме было понятно, какая сборка стоит.</summary>
+        public const string EditorVersion = "B v6 от 15.12";
+
         private IRealityCollisionChecker _externalReality;
 
         /// <summary>
@@ -242,6 +245,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void Start()
         {
+            Debug.Log("[B] редактор " + EditorVersion + ", strictReality " + strictReality);
             try { BuildProject(); }
             catch (Exception ex)
             {
@@ -1177,6 +1181,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             menu.Page = _tab;
             string variant = ui.ActiveVariantName.Length > 0 ? " · " + ui.ActiveVariantName : "";
             top.Add(MenuBlock.Label(ui.Title + variant + SaveMark() + "   (стен " + ui.Walls + ", предметов " + ui.Objects + ")"));
+            top.Add(MenuBlock.Label(EditorVersion + (mixedReality ? " · MR" : " · VR")
+                + (_tools != null && _tools.BlockOnReality ? " · ЗАПРЕТ реальности ВКЛ" : " · реальность: только красным")));
             top.Add(MenuBlock.Status("» " + _status));
             if (mixedReality && RoomBinding != null && !RoomBinding.Bound)
                 top.Add(MenuBlock.Status("Привязка к комнате: " + RoomBinding.Status));
