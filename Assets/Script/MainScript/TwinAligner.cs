@@ -1,0 +1,204 @@
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using XRInterior.Contracts;
+
+namespace XRInterior.Reality
+{
+    /// <summary>
+    /// Цифровой двойник комнаты (модель кабинета от C) ставится по скану этой же комнаты. Владелец: разработчик A.
+    /// В VR видна модель кабинета ровно на месте настоящего: можно ходить ногами, мебель проекта стоит там же, где в MR.
+    /// Как ставится:
+    ///  1) у модели берётся пол (объект Floor Name, по умолчанию «floor»): центр, размеры, высота верхней грани;
+    ///     и дверь (объект Door Name, по умолчанию «door group»);
+    ///  2) у скана: направление стен (средний угол рёбер контура пола с точностью до 90°), прямоугольник вокруг контура,
+    ///     высота пола, двери скана (RealityService.GetPlanes, тип Door);
+    ///  3) из четырёх поворотов (через 90°) остаются два, где стороны модели совпадают со сторонами скана,
+    ///     из них выбирается тот, где дверь модели ближе к двери скана; без двери в скане берётся первый (Flip 180 поправит);
+    ///  4) центр пола модели ставится в центр прямоугольника скана, верх пола модели на пол скана.
+    /// Модель обычно лежит внутри VirtualEnvironment: ModeService сам прячет её в MR и показывает в VR.
+    /// </summary>
+    public class TwinAligner : MonoBehaviour
+    {
+        [Tooltip("Модель кабинета в сцене (корень импортированного FBX).")]
+        [SerializeField] private Transform twin;
+        [SerializeField] private RealityService reality;
+
+        [Header("Объекты модели")]
+        [Tooltip("Имя объекта пола в модели (без учёта регистра).")]
+        [SerializeField] private string floorName = "floor";
+        [Tooltip("Имя объекта двери в модели (без учёта регистра). Пусто: дверь не используется.")]
+        [SerializeField] private string doorName = "door group";
+
+        [Header("Подстройка")]
+        [Tooltip("Повернуть модель ещё на 180° (если дверь модели оказалась у противоположной стены).")]
+        [SerializeField] private bool flip180 = false;
+        [Tooltip("Дополнительный сдвиг модели после совмещения, м (x, y, z мира).")]
+        [SerializeField] private Vector3 extraOffset = Vector3.zero;
+        [Tooltip("Рёбра контура короче этого не влияют на направление стен, м.")]
+        [SerializeField] private float minEdge = 0.3f;
+        [Tooltip("Сколько ждать скан, с.")]
+        [SerializeField] private float giveUpAfter = 300f;
+
+        public bool Done { get; private set; }
+
+        private IEnumerator Start()
+        {
+            if (reality == null) reality = FindFirstObjectByType<RealityService>();
+            if (twin == null || reality == null)
+            {
+                Debug.LogWarning($"[Twin] missing: twin {twin != null}, reality {reality != null}");
+                yield break;
+            }
+
+            float waited = 0f;
+            while (reality.GetTrackingState() != TrackingState.Good || reality.GetFloorOutline().Count < 3)
+            {
+                yield return new WaitForSeconds(0.5f);
+                waited += 0.5f;
+                if (waited > giveUpAfter) { Debug.LogWarning("[Twin] FAILED: no scan"); yield break; }
+            }
+            yield return null;
+            Align();
+        }
+
+        /// <summary>Поставить модель по текущему скану (можно вызвать повторно).</summary>
+        public void Align()
+        {
+            // ---------- модель ----------
+            Transform floor = FindChild(twin, floorName);
+            if (floor == null) { Debug.LogWarning($"[Twin] no object '{floorName}' in model"); return; }
+
+            // Временно модель без поворота и сдвига: так её размеры считаются в её собственных осях.
+            Vector3 keepPos = twin.position;
+            Quaternion keepRot = twin.rotation;
+            twin.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+            if (!WorldBounds(floor, out Bounds fb))
+            {
+                twin.SetPositionAndRotation(keepPos, keepRot);
+                Debug.LogWarning("[Twin] floor has no mesh");
+                return;
+            }
+            Vector3 twinCenter = new Vector3(fb.center.x, fb.max.y, fb.center.z);   // центр верхней грани пола
+            float twinW = fb.size.x, twinD = fb.size.z;
+
+            Vector3? twinDoor = null;
+            Transform door = string.IsNullOrEmpty(doorName) ? null : FindChild(twin, doorName);
+            if (door != null)
+            {
+                if (WorldBounds(door, out Bounds db)) twinDoor = db.center;
+                else twinDoor = door.position;
+            }
+            twin.SetPositionAndRotation(keepPos, keepRot);
+
+            // ---------- скан ----------
+            IReadOnlyList<Vector2> pts = reality.GetFloorOutline();
+            int n = pts.Count;
+            double sx = 0, sy = 0;
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 e = pts[(i + 1) % n] - pts[i];
+                float len = e.magnitude;
+                if (len < minEdge) continue;
+                double a = 4.0 * System.Math.Atan2(e.y, e.x);
+                sx += len * System.Math.Cos(a);
+                sy += len * System.Math.Sin(a);
+            }
+            float theta = (float)(System.Math.Atan2(sy, sx) / 4.0);
+            var u = new Vector2(Mathf.Cos(theta), Mathf.Sin(theta));
+            var v = new Vector2(-u.y, u.x);
+            float minU = float.MaxValue, maxU = float.MinValue, minV = float.MaxValue, maxV = float.MinValue;
+            foreach (Vector2 p in pts)
+            {
+                float pu = Vector2.Dot(p, u), pv = Vector2.Dot(p, v);
+                minU = Mathf.Min(minU, pu); maxU = Mathf.Max(maxU, pu);
+                minV = Mathf.Min(minV, pv); maxV = Mathf.Max(maxV, pv);
+            }
+            float scanW = maxU - minU, scanD = maxV - minV;
+            Vector2 c2 = u * ((minU + maxU) / 2f) + v * ((minV + maxV) / 2f);
+            Vector3 scanCenter = new Vector3(c2.x, reality.FloorY, c2.y);
+
+            var scanDoors = new List<Vector3>();
+            foreach (RealPlane pl in reality.GetPlanes())
+                if (pl.Type == RealSurfaceType.Door) scanDoors.Add(pl.Center);
+
+            // ---------- выбор поворота ----------
+            float thetaDeg = theta * Mathf.Rad2Deg;
+            float bestScore = float.MaxValue, bestYaw = 0f, bestSize = 0f, bestDoor = -1f;
+            for (int k = 0; k < 4; k++)
+            {
+                // Ось X модели смотрит вдоль направления thetaDeg + 90k. В Unity поворот на yaw переводит
+                // ось X в (cos yaw, -sin yaw) по (x, z), поэтому yaw = -(угол направления).
+                float yaw = -(thetaDeg + 90f * k);
+                bool swapped = (k % 2) == 1;
+                float sizeErr = Mathf.Abs(twinW - (swapped ? scanD : scanW)) + Mathf.Abs(twinD - (swapped ? scanW : scanD));
+
+                float doorErr = 0f;
+                if (twinDoor.HasValue && scanDoors.Count > 0)
+                {
+                    Vector3 pos = Place(yaw, twinCenter, scanCenter);
+                    Vector3 dw = pos + Quaternion.Euler(0f, yaw, 0f) * twinDoor.Value;
+                    doorErr = float.MaxValue;
+                    foreach (Vector3 sd in scanDoors)
+                        doorErr = Mathf.Min(doorErr, Vector2.Distance(new Vector2(dw.x, dw.z), new Vector2(sd.x, sd.z)));
+                }
+                float score = sizeErr * 10f + doorErr;   // сначала стороны, потом дверь
+                Debug.Log($"[Twin] option yaw {Norm(yaw):F1}: size error {sizeErr:F2} m, door error {(twinDoor.HasValue && scanDoors.Count > 0 ? doorErr.ToString("F2") + " m" : "n/a")}");
+                if (score < bestScore) { bestScore = score; bestYaw = yaw; bestSize = sizeErr; bestDoor = doorErr; }
+            }
+            if (flip180) bestYaw += 180f;
+
+            Vector3 finalPos = Place(bestYaw, twinCenter, scanCenter) + extraOffset;
+            twin.SetPositionAndRotation(finalPos, Quaternion.Euler(0f, bestYaw, 0f));
+            Done = true;
+
+            Debug.Log($"[Twin] model floor {twinW:F2} x {twinD:F2} m, scan {scanW:F2} x {scanD:F2} m, scan doors {scanDoors.Count}, model door {(twinDoor.HasValue ? "yes" : "no")}");
+            Debug.Log($"[Twin] DONE: yaw {Norm(bestYaw):F1}{(flip180 ? " (flip 180)" : "")}, position {finalPos.ToString("F2")}, size error {bestSize:F2} m" +
+                      (bestDoor >= 0f && scanDoors.Count > 0 ? $", door error {bestDoor:F2} m" : ""));
+            if (bestSize > 0.5f)
+                Debug.LogWarning($"[Twin] model and scanned room differ by {bestSize:F2} m: is this the same room?");
+        }
+
+        // Позиция корня модели, при которой центр её пола (в осях модели) попадает в центр скана.
+        private static Vector3 Place(float yaw, Vector3 twinCenterLocal, Vector3 scanCenter)
+        {
+            return scanCenter - Quaternion.Euler(0f, yaw, 0f) * twinCenterLocal;
+        }
+
+        private static float Norm(float a)
+        {
+            a %= 360f;
+            return a < 0f ? a + 360f : a;
+        }
+
+        private static Transform FindChild(Transform root, string name)
+        {
+            foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
+                if (string.Equals(t.name.Trim(), name.Trim(), System.StringComparison.OrdinalIgnoreCase)) return t;
+            return null;
+        }
+
+        // Границы мешей объекта и его детей в координатах мира (по 8 углам локальных границ).
+        private static bool WorldBounds(Transform t, out Bounds b)
+        {
+            b = new Bounds();
+            bool any = false;
+            foreach (MeshFilter mf in t.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh == null) continue;
+                Bounds lb = mf.sharedMesh.bounds;
+                Matrix4x4 m = mf.transform.localToWorldMatrix;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 c = lb.center + Vector3.Scale(lb.extents,
+                        new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    Vector3 w = m.MultiplyPoint3x4(c);
+                    if (!any) { b = new Bounds(w, Vector3.zero); any = true; }
+                    else b.Encapsulate(w);
+                }
+            }
+            return any;
+        }
+    }
+}
