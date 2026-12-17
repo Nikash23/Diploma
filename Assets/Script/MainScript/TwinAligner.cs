@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using Meta.XR.MRUtilityKit;
 using UnityEngine;
 using XRInterior.Contracts;
 
@@ -17,6 +18,7 @@ namespace XRInterior.Reality
     ///     из них выбирается тот, где дверь модели ближе к двери скана; без двери в скане берётся первый (Flip 180 поправит);
     ///  4) центр пола модели ставится в центр прямоугольника скана, верх пола модели на пол скана.
     /// Модель обычно лежит внутри VirtualEnvironment: ModeService сам прячет её в MR и показывает в VR.
+    /// После нового скана во время работы (кнопка скана в меню, Space Setup) модель ставится заново.
     /// </summary>
     public class TwinAligner : MonoBehaviour
     {
@@ -42,6 +44,30 @@ namespace XRInterior.Reality
 
         public bool Done { get; private set; }
 
+        private bool _subscribed;
+
+        private void OnDestroy()
+        {
+            if (_subscribed && MRUK.Instance != null) MRUK.Instance.SceneLoadedEvent.RemoveListener(OnSceneLoaded);
+        }
+
+        // Новый скан во время работы: поставить модель по нему (после того как RealityService его перечитает).
+        private void OnSceneLoaded()
+        {
+            if (!Done || !isActiveAndEnabled) return;
+            StartCoroutine(RealignLater());
+        }
+
+        private IEnumerator RealignLater()
+        {
+            yield return new WaitForSeconds(1f);
+            if (reality.GetFloorOutline().Count >= 3)
+            {
+                Debug.Log("[Twin] new scan loaded: aligning again");
+                Align();
+            }
+        }
+
         private IEnumerator Start()
         {
             if (reality == null) reality = FindFirstObjectByType<RealityService>();
@@ -60,6 +86,12 @@ namespace XRInterior.Reality
             }
             yield return null;
             Align();
+
+            if (MRUK.Instance != null)
+            {
+                MRUK.Instance.SceneLoadedEvent.AddListener(OnSceneLoaded);
+                _subscribed = true;
+            }
         }
 
         /// <summary>Поставить модель по текущему скану (можно вызвать повторно).</summary>

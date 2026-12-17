@@ -52,8 +52,17 @@ namespace XRInterior.Reality
                 return;
             }
 
+            var innerFaces = new List<InnerFace>();
             foreach (var anchor in _room.Anchors)
             {
+                // Колонны и стены посреди комнаты: в Space Setup это грани INNER_WALL_FACE (плоскости без объёма).
+                // Раньше они не попадали ни в стены, ни в объёмы и терялись; теперь собираются в объёмы (BuildInnerVolumes).
+                if (anchor.PlaneRect.HasValue && anchor.Label.ToString().Contains("INNER_WALL"))
+                {
+                    innerFaces.Add(InnerFace.From(anchor));
+                    continue;
+                }
+
                 RealSurfaceType type = ToSurfaceType(anchor.Label);
 
                 if (type != RealSurfaceType.Other && anchor.PlaneRect.HasValue)
@@ -83,6 +92,8 @@ namespace XRInterior.Reality
                     _volumeBounds.Add(WorldAabb(anchor.transform, vb));
                 }
             }
+
+            BuildInnerVolumes(innerFaces);
 
             ReadFloorOutline();
             LogSummary();
@@ -136,6 +147,124 @@ namespace XRInterior.Reality
         public TrackingState GetTrackingState()
         {
             return _room != null ? TrackingState.Good : TrackingState.Unknown;
+        }
+
+        // ---------- колонны и внутренние стены (INNER_WALL_FACE) ----------
+
+        private struct InnerFace
+        {
+            public Vector3 Center;
+            public float Yaw;
+            public Vector3[] Corners;   // 4 угла грани в мире
+
+            public static InnerFace From(MRUKAnchor anchor)
+            {
+                Rect r = anchor.PlaneRect.Value;
+                Transform t = anchor.transform;
+                return new InnerFace
+                {
+                    Center = t.position,
+                    Yaw = t.eulerAngles.y,
+                    Corners = new[]
+                    {
+                        t.TransformPoint(new Vector3(r.xMin, r.yMin, 0f)),
+                        t.TransformPoint(new Vector3(r.xMax, r.yMin, 0f)),
+                        t.TransformPoint(new Vector3(r.xMax, r.yMax, 0f)),
+                        t.TransformPoint(new Vector3(r.xMin, r.yMax, 0f)),
+                    }
+                };
+            }
+        }
+
+        [Tooltip("Грани внутренних стен ближе этого друг к другу считаются одной колонной, м")]
+        [SerializeField] private float columnClusterDistance = 1.5f;
+        [Tooltip("Толщина одиночной внутренней стены (перегородки), м")]
+        [SerializeField] private float innerWallThickness = 0.15f;
+
+        /// <summary>
+        /// Грани INNER_WALL_FACE → объёмы: близкие грани (колонна из 3–4 граней) → один объём по их углам
+        /// в осях первой грани (метка COLUMN); одиночная грань (перегородка) → тонкий объём (метка INNER_WALL).
+        /// Объёмы проверяет RealityCollisionChecker и забирает снимок (B-03), как стол или шкаф.
+        /// </summary>
+        private void BuildInnerVolumes(List<InnerFace> faces)
+        {
+            if (faces.Count == 0) return;
+
+            // Группы по близости центров (простая связность).
+            int n = faces.Count;
+            int[] group = new int[n];
+            for (int i = 0; i < n; i++) group[i] = i;
+            for (int i = 0; i < n; i++)
+                for (int j = i + 1; j < n; j++)
+                {
+                    Vector3 d = faces[i].Center - faces[j].Center;
+                    d.y = 0f;
+                    if (d.magnitude > columnClusterDistance) continue;
+                    int gi = Root(group, i), gj = Root(group, j);
+                    if (gi != gj) group[gj] = gi;
+                }
+
+            var done = new HashSet<int>();
+            int columns = 0, walls = 0;
+            for (int i = 0; i < n; i++)
+            {
+                int g = Root(group, i);
+                if (!done.Add(g)) continue;
+
+                var members = new List<InnerFace>();
+                for (int k = 0; k < n; k++) if (Root(group, k) == g) members.Add(faces[k]);
+
+                float yaw = members[0].Yaw;
+                Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+                Vector3 ax = rot * Vector3.right, az = rot * Vector3.forward;
+                float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
+                float minY = float.MaxValue, maxY = float.MinValue;
+                foreach (InnerFace f in members)
+                    foreach (Vector3 c in f.Corners)
+                    {
+                        float px = Vector3.Dot(c, ax), pz = Vector3.Dot(c, az);
+                        minX = Mathf.Min(minX, px); maxX = Mathf.Max(maxX, px);
+                        minZ = Mathf.Min(minZ, pz); maxZ = Mathf.Max(maxZ, pz);
+                        minY = Mathf.Min(minY, c.y); maxY = Mathf.Max(maxY, c.y);
+                    }
+
+                bool single = members.Count == 1;
+                float sx = Mathf.Max(maxX - minX, innerWallThickness);
+                float sz = Mathf.Max(maxZ - minZ, innerWallThickness);
+                float cx = (minX + maxX) / 2f, cz = (minZ + maxZ) / 2f;
+                Vector3 center = ax * cx + az * cz + Vector3.up * ((minY + maxY) / 2f);
+                var size = new Vector3(sx, maxY - minY, sz);
+                string label = single ? "INNER_WALL" : "COLUMN";
+                if (single) walls++; else columns++;
+
+                _volumes.Add(new RealVolume
+                {
+                    Id = $"{label}_{_volumes.Count:D2}",
+                    Label = label,
+                    Center = center,
+                    Rotation = rot,
+                    Size = size
+                });
+                _volumeBounds.Add(WorldAabbOriented(center, rot, size));
+                Debug.Log($"[Reality] {label.ToLower()} from {members.Count} inner wall faces: size {size.x:F2} x {size.y:F2} x {size.z:F2} m, center {center.ToString("F2")}");
+            }
+            Debug.Log($"[Reality] inner wall faces {n}: columns {columns}, partitions {walls}");
+        }
+
+        private static int Root(int[] g, int i)
+        {
+            while (g[i] != i) { g[i] = g[g[i]]; i = g[i]; }
+            return i;
+        }
+
+        private static Bounds WorldAabbOriented(Vector3 center, Quaternion rot, Vector3 size)
+        {
+            Vector3 e = size * 0.5f;
+            var b = new Bounds(center, Vector3.zero);
+            for (int i = 0; i < 8; i++)
+                b.Encapsulate(center + rot * new Vector3(
+                    (i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z));
+            return b;
         }
 
         private static RealSurfaceType ToSurfaceType(MRUKAnchor.SceneLabels label)
