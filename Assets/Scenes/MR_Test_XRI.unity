@@ -777,7 +777,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 766183783}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a4ed414f4b5791a40854c6081f14a945, type: 3}
   m_Name: 
@@ -2674,8 +2674,8 @@ MonoBehaviour:
   hideFloor: 1
   hideCeiling: 1
   hideOpeningsInExistingWalls: 1
-  hideAlsoInVr: 0
-  hideScanFurniture: 0
+  hideAlsoInVr: 1
+  hideScanFurniture: 1
   showScanFurnitureInVr: 1
   lockScanStructure: 1
   structureLabels:
