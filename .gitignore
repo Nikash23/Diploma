@@ -113,3 +113,7 @@ Assets/Resources/PerformanceTestRunSettings.json*
 Assets/StreamingAssets/RuntimeActionBindings.json*
 /Assets/StreamingAssets/
 /RuntimeActionBindings.json
+/Assets/_Recovery*
+/Assets/XR/Temp*
+/evidence/quest/perf_*.csv
+/Assets/Settings/Build Profiles/Meta Quest.asset
