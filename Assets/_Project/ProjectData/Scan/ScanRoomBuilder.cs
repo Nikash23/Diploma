@@ -236,6 +236,31 @@ namespace XrInterior.ProjectData
             return o != null && o.State == ElementState.Existing && !string.IsNullOrEmpty(o.SourceId);
         }
 
+        /// <summary>
+        /// Мебель из скана стоит там же, где её нашёл скан (её не двигали). Такая мебель - это и есть настоящий
+        /// предмет комнаты: с реальностью, стенами и другой неподвинутой мебелью из скана она не сравнивается.
+        /// Как только её подвинули или повернули, она проверяется как обычный предмет.
+        /// </summary>
+        public static bool IsAtScanPlace(Project project, PlacedObject o)
+        {
+            if (!IsFromScan(o) || project == null || project.SpaceSnapshots == null) return false;
+            foreach (SpaceSnapshot snap in project.SpaceSnapshots)
+            {
+                if (snap.Volumes == null) continue;
+                SnapshotVolume v = snap.Volumes.Find(x => x.Id == o.SourceId);
+                if (v == null) continue;
+                float h = Math.Abs(v.Size.Y);
+                float dx = o.Position.X - v.Center.X, dy = o.Position.Y - (v.Center.Y - h / 2f), dz = o.Position.Z - v.Center.Z;
+                if (dx * dx + dy * dy + dz * dz > ScanPlaceTolerance * ScanPlaceTolerance) return false;
+                float dYaw = Math.Abs(Normalize(o.Rotation.Y) - Normalize(v.RotationY));
+                if (dYaw > 180f) dYaw = 360f - dYaw;
+                return dYaw <= 1f;
+            }
+            return false;   // снимка с этим объёмом в проекте нет - проверяем как обычный предмет
+        }
+
+        private const float ScanPlaceTolerance = 0.03f;
+
         /// <summary>Предмет каталога «Объект из скана» (коробка) для того, чему нет подходящей модели.</summary>
         public const string ScanObjectCatalogId = "scan_object_01";
 

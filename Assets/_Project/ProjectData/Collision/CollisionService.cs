@@ -81,10 +81,10 @@ namespace XrInterior.ProjectData
             if (item == null) return new CollisionReport();
 
             OrientedBox box = ItemBounds.ForItem(item, obj.Position, obj.Rotation.Y, obj.Scale);
-            // Мебель из скана - это и есть реальный предмет: с реальностью и с другой мебелью из скана она не сравнивается
+            // Мебель из скана на своём месте - это и есть реальный предмет: с реальностью и с другой мебелью из скана она не сравнивается
             // (иначе стол из скана всегда «пересекался» бы с настоящим столом, а монитор - со столом под ним). Стены тоже:
-            // в скане шкаф может заходить в стену на пару сантиметров. Считается только мебель, которую поставил пользователь.
-            bool fromScan = ScanRoomBuilder.IsFromScan(obj);
+            // в скане шкаф может заходить в стену на пару сантиметров. Подвинутая мебель из скана проверяется как обычная (и подсвечивает ту, на которую наехала).
+            bool fromScan = ScanRoomBuilder.IsAtScanPlace(project, obj);
             return CheckBox(project, box, item.Size.Y * System.Math.Abs(obj.Scale.Y), obj.Id, catalog,
                 fromScan ? null : reality, floor, fromScan);
         }
@@ -114,7 +114,7 @@ namespace XrInterior.ProjectData
             foreach (PlacedObject other in project.Objects)
             {
                 if (other.Id == ignoreObjectId) continue;
-                if (skipScanObjects && ScanRoomBuilder.IsFromScan(other)) continue;
+                if (skipScanObjects && ScanRoomBuilder.IsAtScanPlace(project, other)) continue;
                 CatalogItem otherItem = catalog.GetItem(other.CatalogId);
                 if (otherItem == null) continue;
 

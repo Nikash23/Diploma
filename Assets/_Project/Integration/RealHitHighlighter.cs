@@ -101,16 +101,9 @@ namespace XrInterior.Integration
             if (!b.activeSelf) b.SetActive(true);
         }
 
-        // Прозрачный красный на встроенном Sprites/Default: он есть в любой сборке (прозрачный URP Lit в сборке
-        // для Quest может стать сплошным).
         private Material HighlightMaterial()
         {
-            if (_material != null) return _material;
-            var color = new Color(0.95f, 0.15f, 0.15f, 0.35f);
-            Shader shader = Shader.Find("Sprites/Default");
-            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
-            _material = new Material(shader) { name = "Подсветка настоящего предмета", color = color };
-            _material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            if (_material == null) _material = ProjectPreview.MakeShellMaterial("Подсветка настоящего предмета");
             return _material;
         }
 

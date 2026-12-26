@@ -143,7 +143,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public bool strictReality = false;
 
         /// <summary>Версия редактора B: видна в шапке меню, чтобы в шлеме было понятно, какая сборка стоит.</summary>
-        public const string EditorVersion = "B v6 от 15.12";
+        public const string EditorVersion = "B v7 от 15.12";
 
         private IRealityCollisionChecker _externalReality;
 
@@ -638,6 +638,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             localCenter = Vector3.Scale(localCenter, scale);
             bool fromScan = ScanRoomBuilder.IsFromScan(o);
             if (fromScan) label += " (из скана)";
+            // в MR прячется только мебель из скана на своём месте (её видно вживую); подвинутую показываем
+            bool hideInMr = fromScan && _projects.Current != null && ScanRoomBuilder.IsAtScanPlace(_projects.Current, o);
 
             float hue = Mathf.Abs((o.CatalogId ?? "").GetHashCode() % 100) / 100f;
 
@@ -712,7 +714,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             // MR: мебель из скана - это настоящий стол, шкаф и т. п., его видно через камеры. Рисовать поверх не нужно,
             // а невидимый предмет не должен ловить луч. Красная подсветка настоящего предмета, в который
             // въехал проектный, - у моста к A (RealHitHighlighter), по данным скана в шлеме.
-            if (fromScan && mixedReality)
+            if (hideInMr && mixedReality)
             {
                 Ghost(root);
                 foreach (Collider c in root.GetComponentsInChildren<Collider>()) DestroyImmediate(c);
@@ -726,27 +728,39 @@ namespace XrInterior.ProjectData.UnityIntegration
         }
 
         // Материал красной оболочки пересечения, один на всех.
-        // Берётся встроенный шейдер Sprites/Default: он прозрачный сам по себе и есть в любой сборке. Прозрачность
-        // URP Lit, включённая кодом, в сборке для Quest может не работать: Unity выкидывает «неиспользуемый»
-        // прозрачный вариант шейдера, и оболочка становится сплошным красным кубом.
+        // Шейдер свой (Resources/CollisionShell.shader): прозрачность URP Lit, включённая кодом, в сборке для Quest
+        // пропадает (сплошной красный куб), а Sprites/Default на кубе без цветов вершин в шлеме невидим.
         private static Material _collisionShell;
 
         private static Material CollisionShellMaterial()
         {
             if (_collisionShell != null) return _collisionShell;
+            _collisionShell = MakeShellMaterial("Оболочка пересечения");
+            return _collisionShell;
+        }
+
+        /// <summary>
+        /// Полупрозрачный красный материал для оболочек: свой шейдер XrInterior/CollisionShell (лежит в Resources,
+        /// всегда в сборке). Если его вдруг нет - URP Unlit с прозрачностью.
+        /// </summary>
+        public static Material MakeShellMaterial(string name)
+        {
             var color = new Color(0.95f, 0.15f, 0.15f, 0.35f);
-            Shader sprite = Shader.Find("Sprites/Default");
-            if (sprite != null)
+            Shader shader = Shader.Find("XrInterior/CollisionShell");
+            Material m;
+            if (shader != null)
             {
-                _collisionShell = new Material(sprite) { name = "Оболочка пересечения", color = color };
-                _collisionShell.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                m = new Material(shader) { name = name };
+                m.SetColor("_Color", color);
             }
             else
             {
-                _collisionShell = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "Оболочка пересечения" };
-                MakeTransparent(_collisionShell, color);
+                Debug.LogWarning("[B] шейдер XrInterior/CollisionShell не найден, оболочка на URP Unlit");
+                m = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = name };
+                MakeTransparent(m, color);
             }
-            return _collisionShell;
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            return m;
         }
 
         // Полупрозрачный материал URP Lit (запасной путь для оболочки пересечения).

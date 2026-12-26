@@ -208,6 +208,7 @@ namespace XrInterior.ProjectData.Tests
             SpaceSnapshot s = Room();
             s.Volumes.Add(Volume("t", "table", 2f, 1.5f, 1.6f, 0.75f, 0.8f));
             s.Volumes.Add(Volume("m", "screen", 2f, 1.5f, 0.6f, 0.4f, 0.1f, 0f, 1.2f));   // монитор на столе
+            p.SpaceSnapshots.Add(s);
             new BuildRoomFromScanCommand(ScanRoomBuilder.Build(s, new ScanBuildOptions { Catalog = _catalog }), false).Execute(p);
             var reality = new AlwaysBlocked();
 
@@ -222,6 +223,33 @@ namespace XrInterior.ProjectData.Tests
             Assert.IsTrue(report.HasCollisions);
             Assert.IsTrue(HasKind(report, CollisionKind.Object));
             Assert.IsTrue(HasKind(report, CollisionKind.Reality));
+        }
+
+        [Test]
+        public void MovedScanFurniture_TurnsRed_AndMarksTheOneItHits()
+        {
+            var p = new Project { Id = "p", Name = "P" };
+            SpaceSnapshot s = Room();
+            s.Volumes.Add(Volume("t1", "table", 2f, 1.5f, 1.2f, 0.75f, 0.8f));
+            s.Volumes.Add(Volume("t2", "table", 4.5f, 1.5f, 1.2f, 0.75f, 0.8f));
+            p.SpaceSnapshots.Add(s);
+            new BuildRoomFromScanCommand(ScanRoomBuilder.Build(s, new ScanBuildOptions { Catalog = _catalog }), false).Execute(p);
+            PlacedObject t1 = p.Objects.Find(o => o.SourceId == "t1");
+            PlacedObject t2 = p.Objects.Find(o => o.SourceId == "t2");
+            Assert.IsTrue(ScanRoomBuilder.IsAtScanPlace(p, t1));
+            Assert.IsFalse(CollisionService.CheckObject(p, t1, _catalog).HasCollisions);
+
+            // второй стол из скана наложили на первый
+            t2.Position = new Vec3(2.3f, t2.Position.Y, 1.5f);
+            Assert.IsFalse(ScanRoomBuilder.IsAtScanPlace(p, t2));
+            Assert.IsTrue(CollisionService.CheckObject(p, t2, _catalog).HasCollisions, "подвинутый стол красный");
+            Assert.IsTrue(CollisionService.CheckObject(p, t1, _catalog).HasCollisions, "стол, на который наехали, тоже красный");
+
+            // повернули на месте - тоже уже не «как в скане»
+            t2.Position = new Vec3(4.5f, t2.Position.Y, 1.5f);
+            Assert.IsTrue(ScanRoomBuilder.IsAtScanPlace(p, t2));
+            t2.Rotation = new Vec3(0f, 30f, 0f);
+            Assert.IsFalse(ScanRoomBuilder.IsAtScanPlace(p, t2));
         }
     }
 }
