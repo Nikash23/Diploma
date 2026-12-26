@@ -14,6 +14,7 @@ namespace XrInterior.ProjectData.UnityIntegration
     {
         private static readonly Dictionary<string, GameObject> Prefabs = new Dictionary<string, GameObject>();
         private static readonly Dictionary<string, Material> Materials = new Dictionary<string, Material>();
+        private static Material _base;
 
         /// <summary>Префаб модели по PrefabKey каталога или null.</summary>
         public static GameObject GetPrefab(string prefabKey)
@@ -49,6 +50,19 @@ namespace XrInterior.ProjectData.UnityIntegration
         }
 
         /// <summary>
+        /// Красит куб или плоскость, созданные кодом, в один цвет. Стандартный материал таких кубов работает
+        /// только в редакторе: в сборке на телефоне они розовые. Поэтому берём свой материал из Resources
+        /// (SurfaceBase, URP Lit): всё, что лежит в Resources, попадает в сборку.
+        /// </summary>
+        public static void Paint(Renderer renderer, Color color)
+        {
+            if (_base == null) _base = Resources.Load<Material>("SurfaceBase");
+            if (_base == null) Debug.LogWarning("[B] нет материала Resources/SurfaceBase, в сборке поверхности будут розовыми.");
+            else renderer.sharedMaterial = _base;
+            renderer.material.color = color;   // .material делает копию, общий материал не меняется
+        }
+
+        /// <summary>
         /// Красит поверхность: текстурным материалом, если он есть (копия с повтором текстуры tiling раз),
         /// иначе условным цветом.
         /// </summary>
@@ -57,7 +71,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             Material textured = GetMaterial(materialId);
             if (textured == null)
             {
-                renderer.material.color = fallback;
+                Paint(renderer, fallback);
                 return;
             }
             var instance = new Material(textured) { name = textured.name + " (копия)" };

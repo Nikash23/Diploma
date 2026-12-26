@@ -81,7 +81,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             { "mat_tex_wood_04", new Color(0.40f, 0.27f, 0.16f) }
         };
 
-        private static Color MaterialColor(string materialId)
+        /// <summary>Условный цвет материала каталога, пока нет текстуры. Нужен и приложению для телефона.</summary>
+        public static Color MaterialColor(string materialId)
         {
             Color c;
             if (materialId != null && MaterialColors.TryGetValue(materialId, out c)) return c;
@@ -524,7 +525,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 strip.transform.localPosition = new Vector3(midX, y, midZ) + inward * 0.2f;
                 strip.transform.localRotation = Quaternion.LookRotation(dir, Vector3.up);
                 strip.transform.localScale = new Vector3(0.12f, 0.05f, len);
-                strip.GetComponent<Renderer>().material.color = new Color(1f, 0.9f, 0.1f);
+                ContentLibrary.Paint(strip.GetComponent<Renderer>(), new Color(1f, 0.9f, 0.1f));
             }
 
             group.SetActive(false);
@@ -540,7 +541,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             marker.transform.SetParent(parent, false);
             marker.transform.localPosition = localPosition;
             marker.transform.localScale = Vector3.one * size;
-            marker.GetComponent<Renderer>().material.color = new Color(1f, 0.9f, 0.1f);
+            ContentLibrary.Paint(marker.GetComponent<Renderer>(), new Color(1f, 0.9f, 0.1f));
             marker.SetActive(false);
             _markers[key] = marker;
             return marker;
@@ -586,7 +587,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             DestroyImmediate(strip.GetComponent<Collider>());
             strip.transform.SetParent(marks.transform, false);
             strip.transform.localScale = new Vector3(len + w.Thickness, 0.12f, w.Thickness + 0.06f);
-            strip.GetComponent<Renderer>().material.color = new Color(1f, 0.9f, 0.1f);
+            ContentLibrary.Paint(strip.GetComponent<Renderer>(), new Color(1f, 0.9f, 0.1f));
             marks.SetActive(false);
             _markers[w.Id] = marks;
 
@@ -672,7 +673,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             body.transform.SetParent(root.transform, false);
             body.transform.localPosition = localCenter;
             body.transform.localScale = size;
-            body.GetComponent<Renderer>().material.color = color;
+            ContentLibrary.Paint(body.GetComponent<Renderer>(), color);
 
             // Модель C (B-08): если префаб есть, блок становится невидимым (остаётся коллайдером для хвата),
             // а при пересечении - полупрозрачной красной оболочкой поверх модели.
@@ -788,7 +789,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             go.transform.position = new Vector3(l.Position.X, l.Position.Y, l.Position.Z);
             go.transform.localScale = Vector3.one * 0.25f;
             Destroy(go.GetComponent<Collider>());
-            go.GetComponent<Renderer>().material.color = l.Enabled ? new Color(1f, 0.9f, 0.3f) : new Color(0.3f, 0.3f, 0.3f);
+            ContentLibrary.Paint(go.GetComponent<Renderer>(), l.Enabled ? new Color(1f, 0.9f, 0.3f) : new Color(0.3f, 0.3f, 0.3f));
         }
 
         // Пол рисуется всегда: на нём стоит XR-риг. При скрытой архитектуре (B-13) он невидим и не выбирается лучом.
@@ -870,7 +871,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             go.transform.SetPositionAndRotation(center, rot);
             go.transform.localScale = size;
             Destroy(go.GetComponent<Collider>());
-            go.GetComponent<Renderer>().material.color = color;
+            ContentLibrary.Paint(go.GetComponent<Renderer>(), color);
             return go;
         }
 

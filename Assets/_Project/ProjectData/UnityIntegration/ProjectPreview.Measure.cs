@@ -130,7 +130,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             dot.transform.SetParent(_measureRoot.transform, false);
             dot.transform.localPosition = local;
             dot.transform.localScale = Vector3.one * 0.06f;
-            dot.GetComponent<Renderer>().material.color = MeasureColor;
+            ContentLibrary.Paint(dot.GetComponent<Renderer>(), MeasureColor);
         }
 
         private void MeasureLine(Vector3 a, Vector3 b)
@@ -145,7 +145,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             line.transform.localPosition = (a + b) / 2f;
             line.transform.localRotation = Quaternion.LookRotation(d / len, Mathf.Abs(d.y) > 0.99f * len ? Vector3.forward : Vector3.up);
             line.transform.localScale = new Vector3(0.015f, 0.015f, len);
-            line.GetComponent<Renderer>().material.color = MeasureColor;
+            ContentLibrary.Paint(line.GetComponent<Renderer>(), MeasureColor);
         }
 
         private Transform MeasureText(string text, Vector3 local)

@@ -1,0 +1,21 @@
+{
+    "name": "XrInterior.Phone",
+    "rootNamespace": "XrInterior.Mobile.Ar",
+    "references": [
+        "XrInterior.Mobile",
+        "XrInterior.ProjectData",
+        "Unity.InputSystem",
+        "Unity.XR.ARFoundation",
+        "Unity.XR.ARSubsystems",
+        "Unity.XR.CoreUtils"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

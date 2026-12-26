@@ -1,0 +1,12 @@
+{
+  "name": "com.sixseven.mobile",
+  "version": "1.0.0",
+  "displayName": "SIXS:EVEN - phone app",
+  "description": "Shared by the headset project and the Phone project.",
+  "unity": "6000.6",
+  "dependencies": {
+    "com.sixseven.projectdata": "1.0.0",
+    "com.unity.inputsystem": "1.20.0",
+    "com.unity.ugui": "2.6.0"
+  }
+}

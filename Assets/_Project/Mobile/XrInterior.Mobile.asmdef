@@ -1,0 +1,19 @@
+{
+    "name": "XrInterior.Mobile",
+    "rootNamespace": "XrInterior.Mobile",
+    "references": [
+        "XrInterior.ProjectData",
+        "XrInterior.ProjectData.UnityIntegration",
+        "Unity.InputSystem",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

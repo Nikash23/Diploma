@@ -1,0 +1,20 @@
+{
+    "name": "XrInterior.Phone.Editor",
+    "rootNamespace": "XrInterior.Mobile.Ar.EditorTools",
+    "references": [
+        "XrInterior.Mobile",
+        "Unity.XR.Management",
+        "Unity.XR.Management.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,8 @@
+{
+  "name": "com.sixseven.content",
+  "version": "1.0.0",
+  "displayName": "SIXS:EVEN - furniture and materials",
+  "description": "Shared by the headset project and the Phone project.",
+  "unity": "6000.6",
+  "dependencies": {}
+}

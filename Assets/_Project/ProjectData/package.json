@@ -1,0 +1,10 @@
+{
+  "name": "com.sixseven.projectdata",
+  "version": "1.0.0",
+  "displayName": "SIXS:EVEN - project data",
+  "description": "Shared by the headset project and the Phone project.",
+  "unity": "6000.6",
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.2"
+  }
+}
