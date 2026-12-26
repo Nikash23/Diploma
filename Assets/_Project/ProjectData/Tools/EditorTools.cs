@@ -156,6 +156,8 @@ namespace XrInterior.ProjectData
             if (p.Rooms.Count == 0) return ToolResult.Fail("В проекте нет помещения.");
             CatalogItem item = _catalog.GetItem(catalogId);
             if (item == null) return ToolResult.Fail("В каталоге нет предмета " + catalogId + ".");
+            if (catalogId == StructureRules.ColumnCatalogId)
+                return AddColumn(hasNear ? nearArg : PlanGeometry.InteriorPoint(p.Rooms[0].Boundary));
             string layerBlock = LayerRules.LayerLockReason(p, LayerIds.Furniture);
             if (layerBlock != null) return ToolResult.Fail("Нельзя поставить: " + layerBlock);
 
@@ -326,6 +328,8 @@ namespace XrInterior.ProjectData
             ToolResult fail = Resolve(objectId, out p, out obj, out item);
             if (fail != null) return fail;
             if (GroupRules.IsGrouped(p, obj.Id)) return MoveGroupTo(p, obj, target);
+            if (StructureRules.IsStructure(obj))
+                return ApplyStructure(p, obj, target.X, target.Z, obj.Rotation.Y, obj.Scale, "Переместить колонну");
 
             int floor = FloorOf(p);
             PlacementResult placement;
@@ -505,6 +509,8 @@ namespace XrInterior.ProjectData
             ToolResult fail = Resolve(id, out p, out obj, out item);
             if (fail != null) return fail;
             if (GroupRules.IsGrouped(p, obj.Id)) return RotateGroup(p, obj, degrees);
+            if (StructureRules.IsStructure(obj))
+                return ApplyStructure(p, obj, obj.Position.X, obj.Position.Z, obj.Rotation.Y + degrees, obj.Scale, "Повернуть колонну");
 
             if (item.Placement == PlacementRule.Wall)
                 return ToolResult.Fail("Предмет на стене не вращается: его поворот задаёт стена.");
@@ -561,7 +567,7 @@ namespace XrInterior.ProjectData
             if (obj != null)
             {
                 // Предмет есть и в других вариантах планировки (B-04): убираем его только из открытого.
-                if (VariantRules.IsPresentInOtherVariant(p, obj.Id))
+                if (!StructureRules.IsStructure(obj) && VariantRules.IsPresentInOtherVariant(p, obj.Id))
                 {
                     _commands.Execute(new HideObjectInVariantCommand(obj.Id));
                     return ToolResult.Ok("Убрано из этого варианта (в других вариантах предмет остался).");

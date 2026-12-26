@@ -143,7 +143,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public bool strictReality = false;
 
         /// <summary>Версия редактора B: видна в шапке меню, чтобы в шлеме было понятно, какая сборка стоит.</summary>
-        public const string EditorVersion = "B v8 от 26.12";
+        public const string EditorVersion = "B v9 от 26.12";
 
         private IRealityCollisionChecker _externalReality;
 
@@ -640,18 +640,21 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (fromScan) label += " (из скана)";
             // в MR прячется только мебель из скана на своём месте (её видно вживую); подвинутую показываем
             bool hideInMr = fromScan && _projects.Current != null && ScanRoomBuilder.IsAtScanPlace(_projects.Current, o);
+            // колонна в MR прячется, когда закреплена; пока её подгоняют, она видна
+            bool structure = StructureRules.IsStructure(o);
+            if (structure) hideInMr = StructureRules.IsFixedStructure(o);
 
             float hue = Mathf.Abs((o.CatalogId ?? "").GetHashCode() % 100) / 100f;
 
             // Предметы, которые пересекаются со стеной, другим предметом или реальным объектом, красные.
             bool collides = false;
-            if (_catalog != null && _projects.Current != null)
+            if (!structure && _catalog != null && _projects.Current != null)   // колонна стоит вплотную к стенам, это не ошибка
             {
                 Project proj = _projects.Current;
                 collides = CollisionService.CheckObject(proj, o, _catalog,
                     ActiveReality, FloorOf(proj)).HasCollisions;
             }
-            Color baseColor = Color.HSVToRGB(hue, 0.55f, 0.9f);
+            Color baseColor = structure ? new Color(0.72f, 0.72f, 0.70f) : Color.HSVToRGB(hue, 0.55f, 0.9f);
             string objectMaterial = MaterialRules.GetMaterialId(_projects.Current, o.Id, MaterialSlots.Surface);
             if (objectMaterial != null) baseColor = MaterialColor(objectMaterial);
             // Пересечение показывается полупрозрачной красной оболочкой поверх предмета (и модели, и блока),
@@ -967,6 +970,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             {
                 var ui = new CategoryUi { Name = c.Name };
                 foreach (CatalogItem item in _catalog.Search(null, c.Id))
+                    if (item.Id != StructureRules.InnerWallCatalogId)   // только из скана; вручную - «Добавить перегородку»
                     ui.Items.Add(new ItemUi { Id = item.Id, Name = item.Name });
                 if (ui.Items.Count > 0) _categories.Add(ui);
             }
@@ -1249,6 +1253,8 @@ namespace XrInterior.ProjectData.UnityIntegration
                         AddMixedRealitySection(body);
                     if (AddHeader(body, "scan", "Помещение по скану"))
                         AddScanSection(body);
+                    if (AddHeader(body, "columns", "Колонны"))
+                        AddColumnsSection(body);
                     if (AddHeader(body, "room", "Потолок"))
                         AddRoomSection(body);
                     if (AddHeader(body, "exchange", "Обмен с телефоном (Android)"))
@@ -1295,6 +1301,8 @@ namespace XrInterior.ProjectData.UnityIntegration
                 m.Add(MenuBlock.Label("Выберите предмет, стену, пол или потолок: кнопками выше или (в VR) лучом контроллера."));
                 return;
             }
+
+            if (ui.Kind == SelectionKind.Object && AddFixedSection(m)) return;   // колонна или закреплённый предмет
 
             bool mainWall = ui.Kind == SelectionKind.Wall && ui.WallIsMain;
             if (mainWall)
@@ -1357,6 +1365,8 @@ namespace XrInterior.ProjectData.UnityIntegration
                     m.Add(MenuBlock.Row(
                         MenuBlock.Button("Дублировать", DuplicateSelected),
                         MenuBlock.Button("Удалить", DeleteSelected)));
+                    string lockId = _selection.SelectedId;
+                    m.Add(MenuBlock.Button("Закрепить на месте", () => SetObjectLocked(lockId, true)));
                 }
                 else
                 {

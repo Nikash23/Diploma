@@ -114,7 +114,7 @@ namespace XrInterior.ProjectData
             var objects = new List<string>();
             foreach (PlacedObject o in p.Objects)
                 objects.Add("object|" + o.Id + "|" + o.CatalogId + "|" + V(o.Position) + "|" + A(o.Rotation.Y) + "|" + V(o.Scale)
-                    + "|" + o.Layer + "|" + o.GroupId + "|" + o.State);
+                    + "|" + o.Layer + "|" + o.GroupId + "|" + o.State + (o.Locked ? "|locked" : ""));
             AddSorted(lines, objects);
 
             var lights = new List<string>();

@@ -14,8 +14,6 @@ namespace XrInterior.ProjectData
 {
     public static class BimProjectBuilder
     {
-        private const float ColumnWall = 0.1f;
-
         /// <summary>
         /// Создаёт проект по описанию BIM-модели и делает его текущим.
         /// Если по описанию построить помещение нельзя, бросает ArgumentException и проект НЕ создаёт.
@@ -66,7 +64,7 @@ namespace XrInterior.ProjectData
             ScanBuildResult result = ScanRoomBuilder.Build(shape, new ScanBuildOptions { RoomName = model.Name, Floor = model.Floor });
             if (result.Room == null) return result;
 
-            foreach (BimColumn c in model.Columns) AddColumn(result, c);
+            foreach (BimColumn c in model.Columns) AddColumn(result, c, catalog);
 
             foreach (BimItem item in model.Items)
             {
@@ -78,32 +76,21 @@ namespace XrInterior.ProjectData
             return result;
         }
 
-        // Колонна - четыре тонкие стенки по её граням: снаружи размер ровно как в модели, мебель о неё «спотыкается».
-        // Стенки принадлежат помещению, поэтому колонну нельзя случайно утащить, как перегородку.
-        private static void AddColumn(ScanBuildResult result, BimColumn c)
+        // Колонна - закреплённый предмет, а не стена (см. StructureRules).
+        private static void AddColumn(ScanBuildResult result, BimColumn c, ICatalogService catalog)
         {
-            const float h = ColumnWall / 2f;
-            var p = new[]
+            CatalogItem item = catalog != null ? catalog.GetItem(StructureRules.ColumnCatalogId) : null;
+            if (item == null) { result.Warnings.Add("Колонна пропущена: в каталоге нет «" + StructureRules.ColumnCatalogId + "»."); return; }
+            result.Objects.Add(new PlacedObject
             {
-                new PlanPoint(c.MinX + h, c.MinZ + h), new PlanPoint(c.MaxX - h, c.MinZ + h),
-                new PlanPoint(c.MaxX - h, c.MaxZ - h), new PlanPoint(c.MinX + h, c.MaxZ - h)
-            };
-            if (p[1].X - p[0].X < WallRules.MinWallLength || p[2].Z - p[1].Z < WallRules.MinWallLength)
-            {
-                result.Warnings.Add("Колонна пропущена: слишком тонкая.");
-                return;
-            }
-            for (int i = 0; i < 4; i++)
-                result.Walls.Add(new Wall
-                {
-                    Id = IdGenerator.New("wall"),
-                    RoomId = result.Room.Id,
-                    A = p[i],
-                    B = p[(i + 1) % 4],
-                    Height = result.Room.Height,
-                    Thickness = ColumnWall,
-                    State = ElementState.Existing
-                });
+                Id = IdGenerator.New("obj"),
+                CatalogId = item.Id,
+                Position = new Vec3((c.MinX + c.MaxX) / 2f, 0f, (c.MinZ + c.MaxZ) / 2f),
+                Scale = new Vec3((c.MaxX - c.MinX) / item.Size.X, result.Room.Height / item.Size.Y, (c.MaxZ - c.MinZ) / item.Size.Z),
+                Layer = LayerIds.Architecture,
+                State = ElementState.Existing,
+                Locked = true
+            });
         }
 
         private static PlacedObject MakeObject(BimItem item, ICatalogService catalog, out string skip)

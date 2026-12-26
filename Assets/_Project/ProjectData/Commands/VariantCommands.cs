@@ -111,6 +111,8 @@ namespace XrInterior.ProjectData
             var absent = new List<PlacedObject>();
             foreach (PlacedObject o in pool)
             {
+                // Колонна - часть здания: она есть во всех вариантах и стоит там, где стоит сейчас.
+                if (StructureRules.IsStructure(o)) { present.Add(o); continue; }
                 ObjectState s = variant.ObjectStates.Find(x => x.ObjectId == o.Id);
                 if (s != null && s.Present)
                 {

@@ -114,7 +114,7 @@ namespace XrInterior.ProjectData
             foreach (PlacedObject other in project.Objects)
             {
                 if (other.Id == ignoreObjectId) continue;
-                if (skipScanObjects && ScanRoomBuilder.IsAtScanPlace(project, other)) continue;
+                if (skipScanObjects && (ScanRoomBuilder.IsAtScanPlace(project, other) || StructureRules.IsFixedStructure(other))) continue;
                 CatalogItem otherItem = catalog.GetItem(other.CatalogId);
                 if (otherItem == null) continue;
 

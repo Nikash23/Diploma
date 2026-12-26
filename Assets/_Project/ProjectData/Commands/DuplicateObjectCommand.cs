@@ -50,7 +50,7 @@ namespace XrInterior.ProjectData
                 Rotation = source.Rotation,
                 Scale = source.Scale,
                 Layer = source.Layer,
-                State = ElementState.Proposed,
+                State = StructureRules.IsStructure(source) ? source.State : ElementState.Proposed,
                 GroupId = null
             };
             project.Objects.Add(_copy);

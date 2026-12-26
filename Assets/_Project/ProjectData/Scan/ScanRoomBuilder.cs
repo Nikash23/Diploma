@@ -65,11 +65,13 @@ namespace XrInterior.ProjectData
         public string Summary()
         {
             if (Room == null) return "Помещение не построено.";
-            int doors = 0, windows = 0;
+            int doors = 0, windows = 0, columns = 0;
+            foreach (PlacedObject x in Objects) if (StructureRules.IsStructure(x)) columns++;
             foreach (Opening o in Openings) { if (o.Type == OpeningType.Door) doors++; else windows++; }
             return "Помещение " + M(InnerWidth) + " × " + M(InnerDepth) + " м, высота " + M(Room.Height) + " м: стен "
                 + Walls.Count + ", дверей " + doors + ", окон " + windows
-                + (Objects.Count > 0 ? ", предметов " + Objects.Count : "") + "."
+                + (columns > 0 ? ", колонн " + columns : "")
+                + (Objects.Count > columns ? ", предметов " + (Objects.Count - columns) : "") + "."
                 + (Warnings.Count > 0 ? " Замечаний: " + Warnings.Count + "." : "");
         }
 
@@ -210,6 +212,8 @@ namespace XrInterior.ProjectData
                 case "storage": return height > 1.3f ? "wardrobe_01" : "cabinet_low_01";
                 case "lamp": return "lamp_floor_01";
                 case "plant": return "plant_floor_01";
+                case "column": return StructureRules.ColumnCatalogId;
+                case "inner_wall": return StructureRules.InnerWallCatalogId;
                 case "screen":
                 case "bed":
                 case "other":
@@ -249,7 +253,7 @@ namespace XrInterior.ProjectData
                 if (snap.Volumes == null) continue;
                 SnapshotVolume v = snap.Volumes.Find(x => x.Id == o.SourceId);
                 if (v == null) continue;
-                float h = Math.Abs(v.Size.Y);
+                float h = StructureRules.UprightSize(v).Y;
                 float dx = o.Position.X - v.Center.X, dy = o.Position.Y - (v.Center.Y - h / 2f), dz = o.Position.Z - v.Center.Z;
                 if (dx * dx + dy * dy + dz * dz > ScanPlaceTolerance * ScanPlaceTolerance) return false;
                 float dYaw = Math.Abs(Normalize(o.Rotation.Y) - Normalize(v.RotationY));
@@ -268,7 +272,8 @@ namespace XrInterior.ProjectData
         {
             skip = null;
             if (v == null) return null;
-            float w = Math.Abs(v.Size.X), h = Math.Abs(v.Size.Y), d = Math.Abs(v.Size.Z);
+            Vec3 size = StructureRules.UprightSize(v);
+            float w = size.X, h = size.Y, d = size.Z;
             if (w < o.MinVolumeSize || h < o.MinVolumeSize || d < o.MinVolumeSize) return null;   // шум скана, молча
             string catalogId = CatalogIdForVolume(v.Label, w, h, d);
             if (catalogId == null) return null;
@@ -287,9 +292,10 @@ namespace XrInterior.ProjectData
                 Position = new Vec3(Round(v.Center.X, 3), Round(v.Center.Y - h / 2f, 3), Round(v.Center.Z, 3)),
                 Rotation = new Vec3(0f, Round(Normalize(v.RotationY), 2), 0f),
                 Scale = new Vec3(Round(w / item.Size.X, 3), Round(h / item.Size.Y, 3), Round(d / item.Size.Z, 3)),
-                Layer = LayerIds.Furniture,
+                Layer = StructureRules.IsStructureId(catalogId) ? LayerIds.Architecture : LayerIds.Furniture,
                 State = ElementState.Existing,
-                SourceId = v.Id
+                SourceId = v.Id,
+                Locked = StructureRules.IsStructureId(catalogId)   // колонна после скана неподвижна
             };
         }
 

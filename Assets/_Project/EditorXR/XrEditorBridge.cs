@@ -208,6 +208,19 @@ namespace XrInterior.EditorXR
                 return;
             }
 
+            // Закреплённый предмет (колонна): выбирается, но в руку не берётся.
+            if (o.Locked)
+            {
+                XRSimpleInteractable pick = root.AddComponent<XRSimpleInteractable>();
+                pick.selectEntered.AddListener(args =>
+                {
+                    if (TryMeasure(args)) return;
+                    _preview.Selection.Select(id);
+                    _preview.Status = "Выбрано: " + NameOf(id) + ". Закреплено, сдвинуть нельзя.";
+                });
+                return;
+            }
+
             XRGrabInteractable grab = MakeGrabbable(root);
             grab.selectEntered.AddListener(args => OnGrabbed(id, "Предмет", args));
             grab.selectExited.AddListener(args => OnReleased(id, visual, false));

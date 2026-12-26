@@ -92,6 +92,11 @@ namespace XrInterior.ProjectData
         public string SourceId { get; set; }
 
         public bool ShouldSerializeSourceId() { return !string.IsNullOrEmpty(SourceId); }
+
+        /// <summary>Предмет закреплён: его нельзя сдвинуть, повернуть и удалить, пока не открепят (колонны). false в файл не пишется.</summary>
+        public bool Locked { get; set; }
+
+        public bool ShouldSerializeLocked() { return Locked; }
     }
 
     /// <summary>Светильник проекта (FR-114). Назван ProjectLight, чтобы не путать с UnityEngine.Light.</summary>

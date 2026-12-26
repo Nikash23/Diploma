@@ -37,7 +37,8 @@ namespace XrInterior.ProjectData.Tests
             Assert.AreEqual(12.13f, r.InnerWidth, 0.01f);
             Assert.AreEqual(8.45f, r.InnerDepth, 0.01f);
             Assert.AreEqual(3.48f, r.Room.Height, 0.001f);
-            Assert.AreEqual(24, r.Walls.Count, "20 граней контура и 4 грани колонны");
+            Assert.AreEqual(4, r.Walls.Count, "колонны - не стены");
+            Assert.AreEqual(6, r.Objects.Count(StructureRules.IsFixedStructure));
             Assert.AreEqual(1, r.Openings.Count(o => o.Type == OpeningType.Door));
             Assert.AreEqual(4, r.Openings.Count(o => o.Type == OpeningType.Window));
             Assert.AreEqual(16, r.Objects.Count(o => o.CatalogId == "table_desk_01"));
@@ -65,7 +66,7 @@ namespace XrInterior.ProjectData.Tests
             Assert.AreEqual(ProjectSource.Bim, p.Source);
             Assert.AreEqual("google_lab", p.BuildingId);
             Assert.IsEmpty(ProjectValidator.Validate(p), string.Join("; ", ProjectValidator.Validate(p)));
-            foreach (PlacedObject o in p.Objects)
+            foreach (PlacedObject o in p.Objects.Where(x => !StructureRules.IsStructure(x)))
                 Assert.IsFalse(CollisionService.CheckObject(p, o, _catalog).HasCollisions,
                     o.CatalogId + " в (" + o.Position.X + "; " + o.Position.Z + ") с чем-то пересекается");
         }
@@ -102,7 +103,7 @@ namespace XrInterior.ProjectData.Tests
             commands.Execute(new CreateVariantCommand(true));
             commands.Execute(new SetObjectTransformCommand(chair.Id, new Vec3(0f, 0f, 1f), chair.Rotation, chair.Scale));
             commands.Execute(new SwitchVariantCommand(first));
-            Assert.AreEqual(40, p.Objects.Count);
+            Assert.AreEqual(46, p.Objects.Count);
             Assert.AreEqual(before.X, p.Objects.Find(o => o.Id == chair.Id).Position.X, 0.001f);
 
             commands.Undo();
@@ -116,7 +117,7 @@ namespace XrInterior.ProjectData.Tests
         {
             _lab.Items.Add(new BimItem { CatalogId = "нет_такого", Name = "Робот" });
             ScanBuildResult r = BimProjectBuilder.Build(_lab, _catalog);
-            Assert.AreEqual(40, r.Objects.Count);
+            Assert.AreEqual(46, r.Objects.Count);
             Assert.AreEqual(1, r.Warnings.Count);
             StringAssert.Contains("Робот", r.Warnings[0]);
         }

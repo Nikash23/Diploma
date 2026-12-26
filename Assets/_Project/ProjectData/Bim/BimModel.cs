@@ -25,7 +25,7 @@ namespace XrInterior.ProjectData
         public float SillHeight { get; set; }
     }
 
-    /// <summary>Отдельно стоящая прямоугольная колонна (от пола до потолка).</summary>
+    /// <summary>Прямоугольная колонна от пола до потолка: та её часть, которая видна внутри помещения.</summary>
     public sealed class BimColumn
     {
         public float MinX { get; set; }

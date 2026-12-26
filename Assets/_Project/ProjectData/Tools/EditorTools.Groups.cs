@@ -52,7 +52,9 @@ namespace XrInterior.ProjectData
         private static ToolResult LockCheck(Project p, string elementId)
         {
             string reason = LayerRules.LockReason(p, elementId);
-            return reason == null ? null : ToolResult.Fail("Нельзя изменить: " + reason);
+            if (reason != null) return ToolResult.Fail("Нельзя изменить: " + reason);
+            PlacedObject obj = p.Objects.Find(o => o.Id == elementId);
+            return obj != null && obj.Locked ? ToolResult.Fail("Нельзя изменить: предмет закреплён. Сначала открепите его.") : null;
         }
 
         // ---------------------------------------------------------------------
@@ -76,6 +78,7 @@ namespace XrInterior.ProjectData
                 if (obj == null) return ToolResult.Fail("Предмет не найден: " + id + ".");
                 ToolResult locked = LockCheck(p, id);
                 if (locked != null) return locked;
+                if (StructureRules.IsStructure(obj)) return ToolResult.Fail("Колонны в группы не входят.");
                 CatalogItem item = _catalog.GetItem(obj.CatalogId);
                 if (item != null && item.Placement == PlacementRule.Wall)
                     return ToolResult.Fail("«" + item.Name + "» висит на стене: предметы на стене не входят в группы.");

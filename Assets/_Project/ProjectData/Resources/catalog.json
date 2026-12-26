@@ -23,6 +23,10 @@
     {
       "id": "other",
       "name": "Прочее"
+    },
+    {
+      "id": "structure",
+      "name": "Конструкции"
     }
   ],
   "items": [
@@ -425,6 +429,34 @@
         "z": 1.0
       },
       "prefabKey": "furniture/scan_object_01",
+      "allowedMaterialIds": [],
+      "placement": "floor",
+      "alignToWall": false
+    },
+    {
+      "id": "column_01",
+      "name": "Колонна",
+      "categoryId": "structure",
+      "size": {
+        "x": 0.5,
+        "y": 2.7,
+        "z": 0.5
+      },
+      "prefabKey": "furniture/column_01",
+      "allowedMaterialIds": [],
+      "placement": "floor",
+      "alignToWall": false
+    },
+    {
+      "id": "inner_wall_01",
+      "name": "Внутренняя стена",
+      "categoryId": "structure",
+      "size": {
+        "x": 1.0,
+        "y": 2.7,
+        "z": 0.15
+      },
+      "prefabKey": "furniture/inner_wall_01",
       "allowedMaterialIds": [],
       "placement": "floor",
       "alignToWall": false
