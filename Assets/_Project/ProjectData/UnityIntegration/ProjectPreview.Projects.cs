@@ -6,7 +6,7 @@
 //  - «Комната по шаблону» - прямоугольная, Г-образная или коридор, размеры задаются здесь же;
 //  - «По скану» - в шлеме сканируется комната вокруг (сервис A, ScanSource), по скану строится помещение;
 //    в редакторе Unity без шлема - пример: настоящий скан тестовой комнаты (Resources/scan_test_room.json);
-//  - «BIM-модель» - кабинет Google Lab от C (подключается отдельной задачей).
+//  - «BIM-модель» - готовое помещение здания (кабинет Google Lab от C), описание в Resources/bim, см. ProjectPreview.Bim.cs.
 
 using System;
 using System.Collections.Generic;
@@ -140,8 +140,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                     }
                     break;
                 case NewSource.Bim:
-                    m.Add(MenuBlock.Label("Помещение из готовой модели здания (кабинет Google Lab от C). Подключается отдельной задачей."));
-                    canCreate = false;
+                    canCreate = AddBimControls(m);
                     break;
                 default:
                     AddTemplateControls(m);
@@ -173,6 +172,12 @@ namespace XrInterior.ProjectData.UnityIntegration
                         if (sample != null) CreateProjectFromScan(name, sample);
                     }
                     return;
+                }
+                else if (_newSource == NewSource.Bim)
+                {
+                    BimModel bim = SelectedBim();
+                    if (bim == null) throw new InvalidOperationException("нет BIM-модели.");
+                    created = BimProjectBuilder.CreateFromBim(_projects, name, bim, _catalog);
                 }
                 else
                 {

@@ -1,0 +1,456 @@
+{
+  "formatVersion": 1,
+  "id": "google_lab",
+  "name": "Google Lab",
+  "buildingId": "google_lab",
+  "source": "google_lab.fbx (разработчик C, C-04), замеры 26.12.2026",
+  "floor": 1,
+  "height": 3.48,
+  "contour": [
+    {
+      "x": -6.12,
+      "z": -4.28
+    },
+    {
+      "x": 6.01,
+      "z": -4.28
+    },
+    {
+      "x": 6.01,
+      "z": -2.3
+    },
+    {
+      "x": 5.72,
+      "z": -2.3
+    },
+    {
+      "x": 5.72,
+      "z": -1.68
+    },
+    {
+      "x": 6.01,
+      "z": -1.68
+    },
+    {
+      "x": 6.01,
+      "z": 3.72
+    },
+    {
+      "x": 5.7,
+      "z": 3.72
+    },
+    {
+      "x": 5.7,
+      "z": 4.17
+    },
+    {
+      "x": 0.32,
+      "z": 4.17
+    },
+    {
+      "x": 0.32,
+      "z": 3.69
+    },
+    {
+      "x": -0.34,
+      "z": 3.69
+    },
+    {
+      "x": -0.34,
+      "z": 4.17
+    },
+    {
+      "x": -5.72,
+      "z": 4.17
+    },
+    {
+      "x": -5.72,
+      "z": 3.68
+    },
+    {
+      "x": -6.12,
+      "z": 3.68
+    },
+    {
+      "x": -6.12,
+      "z": -1.72
+    },
+    {
+      "x": -5.7,
+      "z": -1.72
+    },
+    {
+      "x": -5.7,
+      "z": -2.35
+    },
+    {
+      "x": -6.12,
+      "z": -2.35
+    }
+  ],
+  "columns": [
+    {
+      "minX": -0.35,
+      "maxX": 0.32,
+      "minZ": -2.36,
+      "maxZ": -1.69
+    }
+  ],
+  "openings": [
+    {
+      "type": "door",
+      "x": -4.285,
+      "z": -4.28,
+      "width": 1.65,
+      "height": 2.91,
+      "sillHeight": 0
+    },
+    {
+      "type": "window",
+      "x": -5.615,
+      "z": -4.28,
+      "width": 1.0,
+      "height": 3.48,
+      "sillHeight": 0
+    },
+    {
+      "type": "window",
+      "x": 1.27,
+      "z": -4.28,
+      "width": 9.45,
+      "height": 3.48,
+      "sillHeight": 0
+    },
+    {
+      "type": "window",
+      "x": -3.03,
+      "z": 4.17,
+      "width": 5.3,
+      "height": 3.48,
+      "sillHeight": 0
+    },
+    {
+      "type": "window",
+      "x": 3.01,
+      "z": 4.17,
+      "width": 5.3,
+      "height": 3.48,
+      "sillHeight": 0
+    }
+  ],
+  "wallMaterialId": "mat_concrete_01",
+  "floorMaterialId": "mat_concrete_01",
+  "ceilingMaterialId": "mat_ceiling_white_01",
+  "items": [
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": 3.61,
+      "z": -2.295,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": 4.34,
+      "z": -2.295,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": 3.61,
+      "z": -0.93,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": 4.34,
+      "z": -0.93,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": 3.61,
+      "z": 0.42,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": 4.34,
+      "z": 0.42,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": 3.61,
+      "z": 1.78,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": 4.34,
+      "z": 1.78,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": 2.77,
+      "z": -2.295,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": 2.04,
+      "z": -2.295,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": 2.77,
+      "z": -0.93,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": 2.04,
+      "z": -0.93,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": 2.77,
+      "z": 0.42,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": 2.04,
+      "z": 0.42,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": 2.77,
+      "z": 1.78,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": 2.04,
+      "z": 1.78,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": -2.53,
+      "z": -2.295,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": -1.8,
+      "z": -2.295,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": -2.53,
+      "z": -0.93,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": -1.8,
+      "z": -0.93,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": -2.53,
+      "z": 0.42,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": -1.8,
+      "z": 0.42,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": -2.53,
+      "z": 1.78,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": -1.8,
+      "z": 1.78,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": -3.37,
+      "z": -2.295,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": -4.1,
+      "z": -2.295,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": -3.37,
+      "z": -0.93,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": -4.1,
+      "z": -0.93,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": -3.37,
+      "z": 0.42,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": -4.1,
+      "z": 0.42,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "table_desk_01",
+      "name": "Рабочее место",
+      "x": -3.37,
+      "z": 1.78,
+      "rotationY": 90
+    },
+    {
+      "catalogId": "chair_office_01",
+      "name": "Кресло",
+      "x": -4.1,
+      "z": 1.78,
+      "rotationY": 270
+    },
+    {
+      "catalogId": "bookcase_01",
+      "name": "Шкаф",
+      "x": -5.88,
+      "z": -0.335,
+      "rotationY": 90,
+      "size": {
+        "x": 1.19,
+        "y": 2.52,
+        "z": 0.4
+      }
+    },
+    {
+      "catalogId": "bookcase_01",
+      "name": "Шкаф",
+      "x": -5.88,
+      "z": 0.88,
+      "rotationY": 90,
+      "size": {
+        "x": 1.19,
+        "y": 2.52,
+        "z": 0.4
+      }
+    },
+    {
+      "catalogId": "bookcase_01",
+      "name": "Шкаф",
+      "x": -5.88,
+      "z": 2.09,
+      "rotationY": 90,
+      "size": {
+        "x": 1.19,
+        "y": 2.52,
+        "z": 0.4
+      }
+    },
+    {
+      "catalogId": "bookcase_01",
+      "name": "Шкаф",
+      "x": 5.79,
+      "z": -0.335,
+      "rotationY": 270,
+      "size": {
+        "x": 1.19,
+        "y": 2.52,
+        "z": 0.4
+      }
+    },
+    {
+      "catalogId": "bookcase_01",
+      "name": "Шкаф",
+      "x": 5.79,
+      "z": 0.88,
+      "rotationY": 270,
+      "size": {
+        "x": 1.19,
+        "y": 2.52,
+        "z": 0.4
+      }
+    },
+    {
+      "catalogId": "bookcase_01",
+      "name": "Шкаф",
+      "x": 5.79,
+      "z": 2.09,
+      "rotationY": 270,
+      "size": {
+        "x": 1.19,
+        "y": 2.52,
+        "z": 0.4
+      }
+    },
+    {
+      "catalogId": "tv_stand_01",
+      "name": "Телевизор",
+      "x": -2.97,
+      "z": 3.53,
+      "rotationY": 180
+    },
+    {
+      "catalogId": "tv_stand_01",
+      "name": "Телевизор",
+      "x": 3.22,
+      "z": 3.53,
+      "rotationY": 180
+    }
+  ]
+}

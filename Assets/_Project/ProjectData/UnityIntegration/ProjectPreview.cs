@@ -143,7 +143,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public bool strictReality = false;
 
         /// <summary>Версия редактора B: видна в шапке меню, чтобы в шлеме было понятно, какая сборка стоит.</summary>
-        public const string EditorVersion = "B v7 от 15.12";
+        public const string EditorVersion = "B v8 от 26.12";
 
         private IRealityCollisionChecker _externalReality;
 
