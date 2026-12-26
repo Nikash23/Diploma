@@ -290,5 +290,109 @@ namespace XrInterior.ProjectData.Tests
             foreach (WallFit f in RoomAlignment.Fit(Rectangle(), 0.2f, new PlanPoint(3, 0), new PlanPoint(0, 0)))
                 Assert.IsFalse(RoomAlignment.Contains(Rectangle(), f, me));
         }
+
+        private static List<PlanPoint> Points(params float[] xz)
+        {
+            var r = new List<PlanPoint>();
+            for (int i = 0; i < xz.Length; i += 2) r.Add(new PlanPoint(xz[i], xz[i + 1]));
+            return r;
+        }
+
+        private static List<FloorItem> DesksWithChairs()
+        {
+            List<FloorItem> items = Desks();
+            for (int i = 0; i < 8; i++) { FloorItem d = items[i]; d.Kind = "desk"; items[i] = d; }
+            foreach (FloorItem d in Desks())
+                items.Add(new FloorItem { Id = "chair" + d.Id, Kind = "chair", X = d.X + 0.8f, Z = d.Z, Width = 0.6f, Depth = 0.6f });
+            RoomFit.PairSeats(items, i => i.Kind == "chair", i => i.Kind == "desk");
+            return items;
+        }
+
+        // Углы предметов в координатах настоящей комнаты.
+        private static List<PlanPoint> Corners(FloorItem o, RoomFitResult f)
+        {
+            ItemPlace m;
+            if (f.Moved.TryGetValue(o.Id, out m)) { o.X = m.X; o.Z = m.Z; o.Yaw = m.Yaw; }
+            var r = new List<PlanPoint>();
+            foreach (PlanPoint k in Points(-0.5f, -0.5f, 0.5f, -0.5f, 0.5f, 0.5f, -0.5f, 0.5f))
+            {
+                PlanPoint c = RoomAlignment.Rotate(new PlanPoint(k.X * o.Width, k.Z * o.Depth), o.Yaw);
+                PlanPoint w = RoomAlignment.Rotate(new PlanPoint(o.X + c.X, o.Z + c.Z), f.Yaw);
+                r.Add(new PlanPoint(w.X + f.Shift.X, w.Z + f.Shift.Z));
+            }
+            return r;
+        }
+
+        private static readonly List<PlanPoint> LRoom = Points(0, 0, 7, 0, 7, 3, 3, 3, 3, 7, 0, 7);
+        private static readonly List<PlanPoint> NicheRoom = Points(0, 0, 5, 0, 5, 1, 6.5f, 1, 6.5f, 3, 5, 3, 5, 4, 0, 4);
+        private static readonly List<PlanPoint> PillarRoom = Points(0, 0, 6, 0, 6, 5, 3.5f, 5, 3.5f, 4, 2.5f, 4, 2.5f, 5, 0, 5);
+        private static readonly List<PlanPoint> SlantedRoom = Points(0, 0, 6, 0, 6, 3, 4, 5, 0, 5);
+
+        [Test]
+        public void Fit_LShapeNichePillarSlanted_NothingCrossesWallsOrEachOther()
+        {
+            foreach (List<PlanPoint> shape in new[] { LRoom, NicheRoom, PillarRoom, SlantedRoom })
+                foreach (float angle in new[] { 0f, 41f, 160f })
+                    foreach (bool reverse in new[] { false, true })
+                    {
+                        List<PlanPoint> room = shape.Select(p => RoomAlignment.Rotate(p, angle)).ToList();
+                        if (reverse) room.Reverse();
+                        List<RoomFitResult> all = RoomFit.Find(DesksWithChairs(), 0f, room);
+                        Assert.Greater(all.Count, 0);
+                        foreach (RoomFitResult f in all)
+                        {
+                            var placed = DesksWithChairs().Where(d => f.Items.Contains(d.Id)).ToList();
+                            foreach (FloorItem o in placed)
+                            {
+                                List<PlanPoint> c = Corners(o, f);
+                                // Стена может пройти и между углами предмета, поэтому проверяем точки по всему контуру.
+                                for (int i = 0; i < 4; i++)
+                                    for (float k = 0f; k < 1f; k += 0.1f)
+                                    {
+                                        PlanPoint a = c[i], b = c[(i + 1) % 4];
+                                        Assert.IsTrue(PlanGeometry.Contains(room, a.X + (b.X - a.X) * k, a.Z + (b.Z - a.Z) * k), o.Id);
+                                    }
+                                foreach (PlanPoint corner in room) Assert.IsFalse(PlanGeometry.Contains(c, corner.X, corner.Z), "выступ внутри предмета");
+                                foreach (FloorItem other in placed)
+                                    if (other.Id != o.Id)
+                                        foreach (PlanPoint q in Corners(other, f)) Assert.IsFalse(PlanGeometry.Contains(c, q.X, q.Z), o.Id + " в " + other.Id);
+                            }
+                        }
+                    }
+        }
+
+        [Test]
+        public void Fit_LShape_UsesBothArms()
+        {
+            RoomFitResult f = RoomFit.Find(DesksWithChairs(), 0f, LRoom)[0];
+            var centers = DesksWithChairs().Where(d => f.Items.Contains(d.Id)).Select(d => Corners(d, f))
+                .Select(c => new PlanPoint(c.Average(p => p.X), c.Average(p => p.Z))).ToList();
+            Assert.IsTrue(centers.Any(c => c.X > 3f), "правая часть не пустая");
+            Assert.IsTrue(centers.Any(c => c.Z > 3f), "верхняя часть не пустая");
+        }
+
+        [Test]
+        public void Shape_CrookedCorners_BecomeStraight()
+        {
+            float yaw;
+            List<PlanPoint> r = RoomShape.Straighten(
+                Points(0.03f, -0.04f, 3.5f, 0.05f, 7.02f, 0.03f, 6.96f, 3.05f, 3.04f, 2.95f, 2.97f, 7.04f, -0.05f, 6.97f), out yaw);
+            Assert.AreEqual(6, r.Count, "лишний угол посреди стены убран");
+            for (int i = 0; i < r.Count; i++)
+            {
+                PlanPoint a = r[i], b = r[(i + 1) % r.Count];
+                Assert.IsTrue(Math.Abs(a.X - b.X) < 0.001f || Math.Abs(a.Z - b.Z) < 0.001f, "стена " + i);
+            }
+            Assert.AreEqual(33f, Math.Abs(RoomDimensions.SignedArea(r)), 0.6f);
+        }
+
+        [Test]
+        public void Shape_WrongOrder_IsExplained()
+        {
+            Assert.IsNull(RoomShape.Problem(LRoom));
+            StringAssert.Contains("подряд", RoomShape.Problem(Points(0, 0, 4, 3, 4, 0, 0, 3)));
+            Assert.IsNotNull(RoomShape.Problem(Points(0, 0, 1, 0)));
+            Assert.AreEqual(0, RoomFit.Find(Desks(), 0f, Points(0, 0, 4, 3, 4, 0, 0, 3)).Count);
+        }
     }
 }

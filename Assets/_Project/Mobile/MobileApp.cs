@@ -272,7 +272,7 @@ namespace XrInterior.Mobile
             var hidden = new HashSet<string>(_hidden);
             if (fitted) hidden.Add(LayerIds.Architecture);
             bool onlyFurniture = _inAr && hidden.Contains(LayerIds.Architecture);
-            _view.Show(_project, hidden, _stage, !onlyFurniture, fitted ? _room.Items : null, _inAr && _skyInWindows);
+            _view.Show(_project, hidden, _stage, !onlyFurniture, fitted ? _room : null, _inAr && _skyInWindows);
             // С виртуальными стенами настоящие предметы впереди не нужны: своя комната закрыла бы всю лабораторию.
             if (_inAr) _ar.Occlude = onlyFurniture && _realInFront;
         }
@@ -321,7 +321,7 @@ namespace XrInterior.Mobile
             RefreshBars();
         }
 
-        private string ArState() { return _ar.Status + "|" + _ar.CanPlace + "|" + _ar.IsPlaced + "|" + _ar.CanOcclude + "|" + _step; }
+        private string ArState() { return _ar.Status + "|" + _ar.CanPlace + "|" + _ar.IsPlaced + "|" + _ar.CanOcclude + "|" + _step + _corners.Count; }
 
         private void FitCamera()
         {

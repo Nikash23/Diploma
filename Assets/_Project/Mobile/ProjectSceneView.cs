@@ -55,10 +55,10 @@ namespace XrInterior.Mobile
         /// <summary>
         /// Рисует проект заново внутри stage. hiddenLayers - слои, которые пользователь скрыл.
         /// floorVisible = false - пол не рисуется (в AR виден настоящий), но касания по нему работают.
-        /// only - показать только эти предметы (null - все). sky - за окнами небо, а не то, что видит камера.
+        /// fitted - проект подогнан под чужую комнату: видно только то, что поместилось, часть предметов переставлена. sky - за окнами небо, а не то, что видит камера.
         /// </summary>
         public void Show(Project project, ICollection<string> hiddenLayers, Transform stage, bool floorVisible = true,
-            ICollection<string> only = null, bool sky = false)
+            RoomFitResult fitted = null, bool sky = false)
         {
             Clear();
             _project = project;
@@ -75,7 +75,7 @@ namespace XrInterior.Mobile
             }
             if (architecture) foreach (Wall w in project.Walls) DrawWall(w);
             foreach (PlacedObject o in project.Objects)
-                if (!hiddenLayers.Contains(o.Layer ?? LayerIds.Furniture) && (only == null || only.Contains(o.Id))) DrawObject(o);
+                if (!hiddenLayers.Contains(o.Layer ?? LayerIds.Furniture) && (fitted == null || fitted.Items.Contains(o.Id))) DrawObject(o, fitted);
         }
 
         /// <summary>Прячет стены между камерой и комнатой. cutaway = false - показать все (вид изнутри).</summary>
@@ -194,7 +194,7 @@ namespace XrInterior.Mobile
 
         // ---------- предметы ----------
 
-        private void DrawObject(PlacedObject o)
+        private void DrawObject(PlacedObject o, RoomFitResult fitted)
         {
             CatalogItem item = _catalog != null ? _catalog.GetItem(o.CatalogId) : null;
             Vector3 scale = new Vector3(Mathf.Abs(o.Scale.X), Mathf.Abs(o.Scale.Y), Mathf.Abs(o.Scale.Z));
@@ -209,6 +209,12 @@ namespace XrInterior.Mobile
             root.transform.SetParent(Root, false);
             root.transform.localPosition = new Vector3(o.Position.X, o.Position.Y, o.Position.Z);
             root.transform.localRotation = Quaternion.Euler(o.Rotation.X, o.Rotation.Y, o.Rotation.Z);
+            ItemPlace moved;
+            if (fitted != null && fitted.Moved.TryGetValue(o.Id, out moved))
+            {
+                root.transform.localPosition = new Vector3(moved.X, o.Position.Y, moved.Z);
+                root.transform.localRotation = Quaternion.Euler(o.Rotation.X, moved.Yaw, o.Rotation.Z);
+            }
             root.AddComponent<ProjectElement>().Id = o.Id;
             _objects[o.Id] = root;
 
