@@ -288,6 +288,7 @@ namespace XrInterior.Mobile
             StopAlign();
             _fits.Clear();
             _room = null;
+            _job = null;
             _alignMessage = null;
             _ar.Begin(_stage);
             Draw();
@@ -298,6 +299,7 @@ namespace XrInterior.Mobile
         {
             if (!_inAr) return;
             _inAr = _adjusting = false;
+            _job = null;
             StopAlign();
             _ar.End();
             _camera.gameObject.SetActive(true);
@@ -321,7 +323,7 @@ namespace XrInterior.Mobile
             RefreshBars();
         }
 
-        private string ArState() { return _ar.Status + "|" + _ar.CanPlace + "|" + _ar.IsPlaced + "|" + _ar.CanOcclude + "|" + _step + _corners.Count; }
+        private string ArState() { return _ar.Status + "|" + _ar.CanPlace + "|" + _ar.IsPlaced + "|" + _ar.CanOcclude + "|" + _step + _corners.Count + (_job != null); }
 
         private void FitCamera()
         {
@@ -365,6 +367,7 @@ namespace XrInterior.Mobile
             {
                 if (_arShown != ArState()) RefreshBars();
                 UpdateAlign();
+                UpdateJob();
                 if (!_ar.IsPlaced) return;
                 _view.UpdateCutaway(Vector3.zero, false);
                 if (_adjusting) _ar.Nudge(_gestures.Rotate, _gestures.Pan);
@@ -461,12 +464,13 @@ namespace XrInterior.Mobile
             if (_step != Step.None) { FillAlignBar(); FillPopup(); return; }
             if (!string.IsNullOrEmpty(_alignMessage) && !_ar.IsPlaced)
                 MobileUi.Label(_bottom, _alignMessage, 34, MobileUi.Accent, FontStyle.Normal, TextAnchor.MiddleCenter);
-            if (_ar.CanPlace && !_ar.IsPlaced)
+            if (_ar.CanPlace && !_ar.IsPlaced && _job == null)
             {
                 RectTransform place = MobileUi.Row(_bottom);
                 MobileUi.Button(place, "Под мою комнату", () => StartAlign(true), true);
                 MobileUi.Button(place, "Войти внутрь", StandInRoom);
             }
+            if (_room != null && _ar.IsPlaced) FillRoomRows();
             if (_adjusting && _ar.IsPlaced) FillAdjustRows();
             RectTransform row = MobileUi.Row(_bottom);
             if (_ar.IsPlaced)
@@ -514,7 +518,7 @@ namespace XrInterior.Mobile
         {
             if (id == _project.ActiveVariantId) return;
             new SwitchVariantCommand(id).Execute(_project);
-            if (_inAr && _room != null) FitRoom();
+            if (_inAr && (_room != null || _job != null)) FitRoom();
             Redraw();
         }
 

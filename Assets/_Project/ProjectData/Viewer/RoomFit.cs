@@ -20,6 +20,12 @@ namespace XrInterior.ProjectData
         public string Kind;
         /// <summary>Предметы одной группы (стол и его кресло) ставятся только вместе. null - сам по себе.</summary>
         public string Group;
+        /// <summary>Стул или кресло за столом (ставит PairSeats). Нужно только режиму «Удобно».</summary>
+        public bool Seat;
+        /// <summary>Ставить спинкой к стене: шкаф, телевизор, диван. Спинка - сторона -Z. Нужно только режиму «Удобно».</summary>
+        public bool AgainstWall;
+        /// <summary>Плоский, по нему ходят: ковёр. Нужно только режиму «Удобно».</summary>
+        public bool Flat;
         public float X, Z, Width, Depth, Yaw;
     }
 
@@ -278,6 +284,7 @@ namespace XrInterior.ProjectData
                 if (table < 0) continue;
                 FloorItem seat = items[i], desk = items[table];
                 seat.Group = desk.Group = desk.Id;
+                seat.Seat = true;
                 items[i] = seat;
                 items[table] = desk;
             }
