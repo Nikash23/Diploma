@@ -3,13 +3,18 @@
 // и, если в сцене его нет, EventSystem с XR UI Input Module.
 // Содержимое берётся из ProjectPreview.Menu (список блоков), нажатия уходят в ProjectPreview.MenuInvoke, поэтому
 // кнопки в VR и на экране всегда одинаковы, а правил здесь нет.
-// Где панель:
-//  - «в воздухе» (по умолчанию): стоит на месте и за головой НЕ ездит, чтобы не загораживать комнату. Кнопка «Ко мне»
-//    в шапке, левая кнопка ≡ на контроллере или клавиша M (в симуляторе) ставят её перед пользователем; повторное
-//    нажатие, когда панель и так перед глазами, прячет её;
-//  - «на руке»: панель уменьшается и крепится над левым контроллером, нажимать - лучом правого;
+//
+// Раскладка (Figma): список проектов и мастер - одна широкая панель; редактор - несколько отдельных панелей дугой вокруг
+// пользователя: строка сверху, инструменты слева, разделы справа, открытая страница рядом с ними, полоска снизу.
+// Середина свободна, комнату видно. Каждая панель - свой Canvas («остров») и повёрнута к пользователю лицом.
+//
+// Где панели:
+//  - «в воздухе» (по умолчанию): стоят на месте и за головой НЕ ездят, чтобы не загораживать комнату. «Передо мной»
+//    (кнопка справа вверху), левая кнопка ≡ на контроллере или клавиша M (в симуляторе) ставят их перед пользователем;
+//    повторное нажатие ≡, когда панели и так перед глазами, прячет их;
+//  - «на руке»: панели уменьшаются, встают в одну плоскость и крепятся над левым контроллером, нажимать - лучом правого;
 //  - режим «за головой» (прежнее поведение) остался галочкой followHead в инспекторе.
-// Меню разбито на вкладки (их строит ProjectPreview); при смене вкладки список прокручивается к началу.
+// Страницы строит ProjectPreview; при смене страницы список прокручивается к началу.
 
 using System;
 using System.Collections.Generic;
@@ -37,7 +42,7 @@ namespace XrInterior.EditorXR
         [Tooltip("Расстояние от пользователя до панели, м")]
         public float distance = 1.4f;
         [Tooltip("На сколько верхний край панели выше уровня глаз, м")]
-        public float topAboveEyes = 0.3f;
+        public float topAboveEyes = 0.36f;
         [Tooltip("Если панель ушла из поля зрения дальше этого угла, она переезжает за пользователем, градусы")]
         public float followAngle = 40f;
         [Tooltip("Скорость, с которой панель догоняет пользователя")]
@@ -49,7 +54,7 @@ namespace XrInterior.EditorXR
         [Tooltip("Левый контроллер. Если пусто, ищется объект с именем вроде «Left Controller»")]
         public Transform leftHand;
         [Tooltip("Во сколько раз панель на руке меньше, чем в воздухе")]
-        public float wristScale = 0.5f;
+        public float wristScale = 0.38f;
         [Tooltip("Насколько панель на руке выше контроллера, м")]
         public float wristLift = 0.12f;
 
@@ -63,22 +68,33 @@ namespace XrInterior.EditorXR
         [Tooltip("На сколько пикселей панели сдвигается список за один щелчок колеса")]
         public float wheelStep = 90f;
 
-        [Header("Размер панели")]
-        public Vector2 panelSize = new Vector2(920f, 860f);
+        [Header("Размер панелей")]
         [Tooltip("Размер одного пикселя панели в метрах")]
-        public float pixelsToMeters = 0.0011f;
-        [Tooltip("Размер широкой панели (экраны проектов)")]
+        public float pixelsToMeters = 0.001f;
+        [Tooltip("Окно страницы в редакторе: ширина и наибольшая высота")]
+        public Vector2 pageSize = new Vector2(680f, 664f);
+        [Tooltip("Широкая панель (экраны проектов)")]
         public Vector2 wideSize = new Vector2(1216f, 720f);
-        [Tooltip("Размер одного пикселя широкой панели в метрах")]
-        public float widePixelsToMeters = 0.001f;
 
-        private Canvas _canvas;
+        // Одна панель: свой Canvas, потому что у повёрнутой части общего Canvas не работает обрезка прокрутки.
+        private sealed class Island
+        {
+            public RectTransform Rect;
+            public Canvas Canvas;
+            public TrackedDeviceGraphicRaycaster Raycaster;
+            public float Angle, Top, Pitch, Nearer;   // градусы вправо от середины; пиксели вниз от верха; наклон; ближе к глазам, м
+            public bool Shown { get { return Rect.gameObject.activeSelf; } }
+        }
+
+        private readonly List<Island> _islands = new List<Island>();
+        private Island _main, _header, _tools, _sections, _strip, _dock, _restore;
+        private bool _arc;
+        private bool _dockOpen;
         private RectTransform _root;
         private RectTransform _topBox;
         private RectTransform _content;
         private ScrollRect _scroll;
         private GameObject _scrollRoot;
-        private Text _collapseLabel;
         private bool _built;
         private bool _collapsed;
         private int _builtVersion = -1;
@@ -88,17 +104,13 @@ namespace XrInterior.EditorXR
         private bool _onWrist;
         private bool _hidden;
         private string _builtPage;
-        private Text _wristLabel;
         private Text _title;
         private RectTransform _headBox;
         private RectTransform _bottomBox;
         private RectTransform _middle;
-        private RectTransform _railBox;
+        private RectTransform _barButtons;
         private RectTransform _column;
-        private Text _subtitle;
-        private LayoutElement _titleSize;
         private RectTransform _dialog;       // затемнение поверх панели; null - окна нет
-        private bool _wide;
         private InputAction _summon;
         private InputAction _leftGrip;
         private int _pressed;
@@ -109,9 +121,12 @@ namespace XrInterior.EditorXR
         private bool _lockedLogged;
 
         // Цвета, шрифт и скругления - из общего стиля UiTheme (Figma).
-        private const float MinWidth = 920f;          // уже этой ширины колонка разделов и страница рядом не помещаются
-        private const float RailWidth = 112f;
-        private const float CollapsedHeight = 104f;   // высота свёрнутой панели: шапка и поля
+        private const float RailWidth = 124f;         // узкая колонка: иконка и подпись под ней
+        private const float SectionsWidth = 256f;     // разделы, когда страница закрыта
+        private const float HeaderHeight = 88f;
+        private const float RowTop = 104f;            // верх панелей под строкой
+        private const float StripTop = 790f;
+        private const float StageHeight = 940f;       // высота всей раскладки: по ней ставится панель на руке
 
         // ---------- запуск ----------
 
@@ -130,7 +145,6 @@ namespace XrInterior.EditorXR
                 return;
             }
 
-            if (panelSize.x < MinWidth) panelSize.x = MinWidth;
             BuildShell();
             _built = true;
 
@@ -183,59 +197,72 @@ namespace XrInterior.EditorXR
 
         // ---------- каркас панели ----------
 
+        private Island NewIsland(string islandName, float width, float height, int order)
+        {
+            RectTransform rect = NewRect(islandName, null);
+            rect.SetParent(transform, false);
+            Canvas canvas = rect.gameObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.worldCamera = GetHead();
+            canvas.sortingOrder = order;   // ближние окна рисуются и нажимаются раньше
+            rect.gameObject.AddComponent<CanvasScaler>().dynamicPixelsPerUnit = 3f;   // чётче текст при взгляде вблизи
+
+            var island = new Island { Rect = rect, Canvas = canvas, Raycaster = rect.gameObject.AddComponent<TrackedDeviceGraphicRaycaster>() };
+            rect.pivot = new Vector2(0.5f, 1f);   // положение панели - середина её верхнего края
+            rect.sizeDelta = new Vector2(width, height);
+            Image background = rect.gameObject.AddComponent<Image>();
+            Skin(background, UiTheme.Panel, UiTheme.RadiusPanel);
+            _islands.Add(island);
+            return island;
+        }
+
+        private static void Pad(RectTransform rect, int padding)
+        {
+            rect.GetComponent<LayoutGroup>().padding = new RectOffset(padding, padding, padding, padding);
+        }
+
         private void BuildShell()
         {
             gameObject.name = "VR-панель меню";
 
-            _canvas = gameObject.AddComponent<Canvas>();
-            _canvas.renderMode = RenderMode.WorldSpace;
-            _canvas.worldCamera = GetHead();
+            _header = NewIsland("Строка редактора", 1216f, HeaderHeight, 0);
+            AddRow(_header.Rect, 8f);
+            _header.Rect.GetComponent<HorizontalLayoutGroup>().padding = new RectOffset(24, 12, 12, 12);
 
-            CanvasScaler scaler = gameObject.AddComponent<CanvasScaler>();
-            scaler.dynamicPixelsPerUnit = 3f;   // чётче текст при взгляде вблизи
+            _tools = NewIsland("Инструменты", RailWidth, 100f, 0);
+            AddVertical(_tools.Rect, 8f);
+            Pad(_tools.Rect, 12);
 
-            gameObject.AddComponent<TrackedDeviceGraphicRaycaster>();
+            _sections = NewIsland("Разделы", SectionsWidth, 100f, 0);
+            AddVertical(_sections.Rect, 8f);
+            Pad(_sections.Rect, 12);
 
-            _root = gameObject.GetComponent<RectTransform>();
-            _root.sizeDelta = panelSize;
-            _root.pivot = new Vector2(0.5f, 1f);   // положение панели - середина её верхнего края
-            _root.localScale = Vector3.one * pixelsToMeters;
+            _strip = NewIsland("Полоска действий", 960f, 100f, 1);
+            AddVertical(_strip.Rect, 10f);
+            Pad(_strip.Rect, 14);
+            _strip.Rect.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            Image background = gameObject.AddComponent<Image>();
-            Skin(background, UiTheme.Panel, UiTheme.RadiusPanel);
+            _dock = NewIsland("Положение панелей", 340f, 100f, 3);
+            AddVertical(_dock.Rect, 8f);
+            Pad(_dock.Rect, 12);
+            _dock.Rect.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            VerticalLayoutGroup layout = gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(20, 20, 20, 20);
-            layout.spacing = 12f;
-            layout.childAlignment = TextAnchor.UpperCenter;
-            layout.childControlWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandWidth = true;
-            layout.childForceExpandHeight = false;
+            _restore = NewIsland("Вернуть панели", 300f, 88f, 0);
+            AddVertical(_restore.Rect, 0f);
+            Pad(_restore.Rect, 12);
+            MakeButton(_restore.Rect, "Показать панели", UiTheme.Surface, UiTheme.Text, () => SetCollapsed(false), true, 64f, -1f, false, "panel");
 
+            _main = NewIsland("Страница", wideSize.x, wideSize.y, 0);
+            _root = _main.Rect;
+            AddVertical(_root, 12f);
+            Pad(_root, 20);
             BuildHeaderBar();
 
-            // Середина: слева колонка разделов, справа страница (состояние, прокрутка, действия).
+            // Середина: состояние, прокрутка, действия.
             _middle = NewRect("Середина", _root);
             _middle.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1f;
-            HorizontalLayoutGroup middle = _middle.gameObject.AddComponent<HorizontalLayoutGroup>();
-            middle.spacing = 12f;
-            middle.childControlWidth = true;
-            middle.childControlHeight = true;
-            middle.childForceExpandWidth = false;
-            middle.childForceExpandHeight = true;
-
-            _railBox = NewRect("Разделы", _middle);
-            AddVertical(_railBox, 8f);
-            LayoutElement railSize = _railBox.gameObject.AddComponent<LayoutElement>();
-            railSize.minWidth = RailWidth;
-            railSize.preferredWidth = RailWidth;
-            railSize.flexibleWidth = 0f;   // иначе колонка забирает место у страницы
-            _railBox.gameObject.SetActive(false);
-
-            _column = NewRect("Страница", _middle);
-            AddVertical(_column, 12f);
-            Share(_column, 1f);
+            AddVertical(_middle, 12f);
+            _column = _middle;
 
             _topBox = NewRect("Состояние", _column);
             AddVertical(_topBox, 8f);
@@ -247,12 +274,50 @@ namespace XrInterior.EditorXR
             _bottomBox.gameObject.SetActive(false);
         }
 
-        private Vector2 CurrentSize { get { return _wide ? wideSize : panelSize; } }
-
-        private void ApplySize()
+        // Где стоит каждая панель и какие из них сейчас видны.
+        private void ApplyLayout(MenuModel menu)
         {
-            _root.sizeDelta = _collapsed ? new Vector2(CurrentSize.x, CollapsedHeight) : CurrentSize;
-            _root.localScale = Vector3.one * (_wide ? widePixelsToMeters : pixelsToMeters) * (_onWrist ? wristScale : 1f);
+            bool page = menu.PageTitle.Length > 0;
+            Place(_header, 0f, 0f);
+            Place(_tools, -29f, RowTop);
+            Place(_sections, page ? 29f : 26f, RowTop);
+            Place(_main, _arc ? 11.8f : 0f, _arc ? RowTop : 0f);
+            Place(_strip, 0f, StripTop, 20f);
+            Place(_dock, _arc ? 17.5f : 16f, RowTop - 8f, 0f, 0.08f);
+            Place(_restore, 0f, StripTop, 20f);
+
+            Show(_header, !_collapsed && _arc);
+            Show(_tools, !_collapsed && _arc);
+            Show(_sections, !_collapsed && _arc);
+            Show(_main, !_collapsed && (!_arc || page));
+            Show(_strip, !_collapsed && _arc && menu.Strip.Count > 0);
+            Show(_dock, !_collapsed && _dockOpen);
+            Show(_restore, _collapsed);
+        }
+
+        private void Place(Island island, float angle, float top, float pitch = 0f, float nearer = 0f)
+        {
+            island.Angle = angle;
+            island.Top = top;
+            island.Pitch = pitch;
+            island.Nearer = nearer;
+            island.Rect.localScale = Vector3.one * pixelsToMeters;
+            float turn = angle * Mathf.Deg2Rad, y = -top * pixelsToMeters;
+            if (_onWrist)   // на руке всё в одной плоскости
+            {
+                island.Rect.localPosition = new Vector3(turn * distance, y, -nearer);
+                island.Rect.localRotation = Quaternion.identity;
+                return;
+            }
+            // Дуга: центр - глаза пользователя, до любой панели одно расстояние, и каждая смотрит на него.
+            float radius = distance - nearer;
+            island.Rect.localPosition = new Vector3(Mathf.Sin(turn) * radius, y, Mathf.Cos(turn) * radius - distance);
+            island.Rect.localRotation = Quaternion.Euler(pitch, angle, 0f);
+        }
+
+        private static void Show(Island island, bool on)
+        {
+            if (island.Shown != on) island.Rect.gameObject.SetActive(on);
         }
 
         private void BuildHeaderBar()
@@ -262,48 +327,96 @@ namespace XrInterior.EditorXR
             barSize.minHeight = 64f;
             barSize.preferredHeight = 64f;
             barSize.flexibleHeight = 0f;   // иначе шапка забирает часть высоты у списка
+            AddRow(bar, 8f);
 
-            HorizontalLayoutGroup row = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
-            row.spacing = 8f;
-            row.childAlignment = TextAnchor.MiddleLeft;
-            row.childControlWidth = true;
-            row.childControlHeight = true;
-            row.childForceExpandWidth = false;
-            row.childForceExpandHeight = true;
-
-            RectTransform titleBox = NewRect("Название", bar);
-            AddVertical(titleBox, 0f);
-            Share(titleBox, 1f);
-            _title = MakeText(titleBox, "Меню", 32, true, UiTheme.Text, TextAnchor.MiddleLeft);
-            _titleSize = _title.gameObject.AddComponent<LayoutElement>();
-            _titleSize.minHeight = _titleSize.preferredHeight = 64f;
-            _subtitle = MakeText(titleBox, "", 19, false, UiTheme.TextDim, TextAnchor.MiddleLeft);
-            _subtitle.verticalOverflow = VerticalWrapMode.Truncate;
-            LayoutElement subtitleSize = _subtitle.gameObject.AddComponent<LayoutElement>();
-            subtitleSize.minHeight = subtitleSize.preferredHeight = 26f;
-            _subtitle.gameObject.SetActive(false);
-            _title.resizeTextForBestFit = true;   // длинное название экрана уменьшается
-            _title.resizeTextMinSize = 20;
-            _title.resizeTextMaxSize = 32;
-            _title.verticalOverflow = VerticalWrapMode.Truncate;
+            _title = MakeText(bar, "Меню", 32, true, UiTheme.Text, TextAnchor.MiddleLeft);
+            FitOneLine(_title, 20);
+            Share(_title.rectTransform, 1f);
 
             // Кнопки, которые добавляет сам экран (например, «К редактору»).
             _headBox = NewRect("Кнопки экрана", bar);
-            HorizontalLayoutGroup head = _headBox.gameObject.AddComponent<HorizontalLayoutGroup>();
-            head.spacing = 8f;
-            head.childControlWidth = true;
-            head.childControlHeight = true;
-            head.childForceExpandWidth = false;
-            head.childForceExpandHeight = false;
+            AddRow(_headBox, 8f);
             _headBox.gameObject.SetActive(false);
 
             MakeButton(bar, "", UiTheme.Surface, UiTheme.Text, () => ScrollBy(-320f), true, 64f, 64f, false, "up", "Вверх");
             MakeButton(bar, "", UiTheme.Surface, UiTheme.Text, () => ScrollBy(320f), true, 64f, 64f, false, "down", "Вниз");
-            MakeButton(bar, "Ко мне", UiTheme.Surface, UiTheme.Text, BringToUser, true, 64f, 116f, false, null);
-            Button wrist = MakeButton(bar, "На руку", UiTheme.Surface, UiTheme.Text, ToggleWrist, true, 64f, 124f, false, null);
-            _wristLabel = wrist.GetComponentInChildren<Text>();
-            Button collapse = MakeButton(bar, "Свернуть", UiTheme.Surface, UiTheme.Text, ToggleCollapsed, true, 64f, 148f, false, null);
-            _collapseLabel = collapse.GetComponentInChildren<Text>();
+            _barButtons = NewRect("Закрыть или положение", bar);
+            AddRow(_barButtons, 8f);
+        }
+
+        // Длинное название уменьшается, а не переносится.
+        private static void FitOneLine(Text text, int smallest)
+        {
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = smallest;
+            text.resizeTextMaxSize = text.fontSize;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+        }
+
+        private static void AddRow(RectTransform rect, float spacing)
+        {
+            HorizontalLayoutGroup row = rect.gameObject.AddComponent<HorizontalLayoutGroup>();
+            row.spacing = spacing;
+            row.childAlignment = TextAnchor.MiddleLeft;
+            row.childControlWidth = true;
+            row.childControlHeight = true;
+            row.childForceExpandWidth = false;
+            row.childForceExpandHeight = false;
+        }
+
+        private void AddDockButton(RectTransform parent)
+        {
+            Button button = MakeButton(parent, "", _dockOpen ? UiTheme.Selected : UiTheme.Surface, UiTheme.Text, ToggleDock, true, 64f, 68f, false, "panel", "Положение панелей");
+            if (_dockOpen) AddOutline(button, UiTheme.Accent, 3);
+        }
+
+        // Строка редактора: название и вариант, VR/MR, отмена, главное меню, сохранение, положение панелей.
+        private void BuildEditorHeader(MenuModel menu)
+        {
+            Clear(_header.Rect);
+            RectTransform titleBox = NewRect("Название", _header.Rect);
+            AddVertical(titleBox, 0f);
+            Share(titleBox, 1f);
+            Text title = MakeText(titleBox, menu.Title, 28, true, UiTheme.Text, TextAnchor.MiddleLeft);
+            FitOneLine(title, 18);
+            LayoutElement titleSize = title.gameObject.AddComponent<LayoutElement>();
+            titleSize.minHeight = titleSize.preferredHeight = 38f;
+            Text about = MakeText(titleBox, menu.Subtitle, 19, false, UiTheme.TextDim, TextAnchor.MiddleLeft);
+            FitOneLine(about, 14);
+            LayoutElement aboutSize = about.gameObject.AddComponent<LayoutElement>();
+            aboutSize.minHeight = aboutSize.preferredHeight = 26f;
+
+            BuildBlocks(_header.Rect, menu.Modes);
+            BuildBlocks(_header.Rect, menu.Head);
+            AddDockButton(_header.Rect);
+        }
+
+        private void BuildDock()
+        {
+            Clear(_dock.Rect);
+            MakeButton(_dock.Rect, "Поставить передо мной", UiTheme.Surface, UiTheme.Text, () => { CloseDock(); BringToUser(); }, true, 64f, -1f, true, "place");
+            MakeButton(_dock.Rect, _onWrist ? "Снять с руки" : "Закрепить на руке", UiTheme.Surface, UiTheme.Text, () => { CloseDock(); ToggleWrist(); }, true, 64f, -1f, true, "lock");
+            MakeButton(_dock.Rect, "Спрятать панели", UiTheme.Surface, UiTheme.Text, () => { CloseDock(); SetCollapsed(true); }, true, 64f, -1f, true, "eye_off");
+            if (_arc)
+                MakeButton(_dock.Rect, "Настройки проекта", UiTheme.Surface, UiTheme.Text, () => { CloseDock(); preview.MenuInvoke(() => preview.OpenTab("project")); }, true, 64f, -1f, true, "settings");
+        }
+
+        private void ToggleDock()
+        {
+            _dockOpen = !_dockOpen;
+            _builtVersion = -1;   // пересобрать: кнопка подсвечивается, окошко появляется или исчезает
+        }
+
+        private void CloseDock()
+        {
+            _dockOpen = false;
+            _builtVersion = -1;
+        }
+
+        private void SetCollapsed(bool on)
+        {
+            _collapsed = on;
+            _builtVersion = -1;
         }
 
         private void BuildScrollArea()
@@ -313,7 +426,7 @@ namespace XrInterior.EditorXR
 
             LayoutElement size = _scrollRoot.AddComponent<LayoutElement>();
             size.flexibleHeight = 1f;
-            size.minHeight = 200f;
+            size.minHeight = 60f;
 
             Image area = _scrollRoot.AddComponent<Image>();
             area.color = new Color(1f, 1f, 1f, 0f);
@@ -349,15 +462,6 @@ namespace XrInterior.EditorXR
             float range = _content.rect.height - _scroll.viewport.rect.height;
             if (range <= 1f) return;
             _scroll.verticalNormalizedPosition = Mathf.Clamp01(_scroll.verticalNormalizedPosition - pixels / range);
-        }
-
-        private void ToggleCollapsed()
-        {
-            _collapsed = !_collapsed;
-            _middle.gameObject.SetActive(!_collapsed);
-            if (_dialog != null) _dialog.gameObject.SetActive(!_collapsed);
-            ApplySize();
-            if (_collapseLabel != null) _collapseLabel.text = _collapsed ? "Развернуть" : "Свернуть";
         }
 
         // ---------- содержимое ----------
@@ -407,10 +511,11 @@ namespace XrInterior.EditorXR
             }
 
             Vector2 pos = mouse.position.ReadValue();
-            if (!RectTransformUtility.RectangleContainsScreenPoint(_root, pos, cam)) return;
+            Island island = IslandAt(pos, cam);
+            if (island == null) return;
 
             float wheel = mouse.scroll.ReadValue().y;
-            if (Mathf.Abs(wheel) > 0.01f)
+            if (island == _main && Mathf.Abs(wheel) > 0.01f)
             {
                 // На разных системах один щелчок колеса - это 1 или 120; приводим к числу щелчков.
                 float notches = Mathf.Max(1f, Mathf.Abs(wheel) / 120f);
@@ -418,19 +523,29 @@ namespace XrInterior.EditorXR
             }
 
             if (!mouse.leftButton.wasPressedThisFrame) return;
-            XrMenuButtonProbe hit = ProbeAt(pos, cam);
+            XrMenuButtonProbe hit = ProbeAt(island, pos, cam);
             if (hit != null) hit.FireFromMouse();
         }
 
-        private XrMenuButtonProbe ProbeAt(Vector2 screen, Camera cam)
+        // Панель под курсором; если их несколько - та, что ближе.
+        private Island IslandAt(Vector2 screen, Camera cam)
+        {
+            Island best = null;
+            foreach (Island i in _islands)
+                if (i.Shown && (best == null || i.Canvas.sortingOrder > best.Canvas.sortingOrder)
+                    && RectTransformUtility.RectangleContainsScreenPoint(i.Rect, screen, cam)) best = i;
+            return best;
+        }
+
+        private XrMenuButtonProbe ProbeAt(Island island, Vector2 screen, Camera cam)
         {
             _probes.RemoveAll(p => p == null);
             bool inViewport = _scroll != null && _scroll.viewport != null
                               && RectTransformUtility.RectangleContainsScreenPoint(_scroll.viewport, screen, cam);
             foreach (XrMenuButtonProbe p in _probes)
             {
-                if (!p.isActiveAndEnabled || !p.transform.IsChildOf(_root)) continue;   // скрыта или уже удалена
-                if (_dialog != null && _dialog.gameObject.activeSelf && !p.transform.IsChildOf(_dialog)) continue;   // открыто окно: нажимается только оно
+                if (!p.isActiveAndEnabled || !p.transform.IsChildOf(island.Rect)) continue;   // скрыта или уже удалена
+                if (island == _main && _dialog != null && !p.transform.IsChildOf(_dialog)) continue;   // открыто окно: нажимается только оно
                 if (p.transform.IsChildOf(_content) && !inViewport) continue;            // кнопка списка вне окна прокрутки
                 if (RectTransformUtility.RectangleContainsScreenPoint((RectTransform)p.transform, screen, cam)) return p;
             }
@@ -478,33 +593,80 @@ namespace XrInterior.EditorXR
             _pressed = 0;
             MenuModel menu = preview.Menu;
 
-            _wide = menu.Wide;
-            ApplySize();
-            _title.text = menu.Title;
-            _subtitle.text = menu.Subtitle;
-            _subtitle.gameObject.SetActive(menu.Subtitle.Length > 0);
-            _titleSize.minHeight = _titleSize.preferredHeight = menu.Subtitle.Length > 0 ? 38f : 64f;
+            _arc = menu.Arc;
+            bool page = !_arc || menu.PageTitle.Length > 0;
+            ApplyLayout(menu);
+            if (_dockOpen) BuildDock();
 
+            if (_arc)
+            {
+                BuildEditorHeader(menu);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_header.Rect);
+
+                Clear(_tools.Rect);
+                foreach (MenuBlock tool in menu.Tools) BuildRailButton(_tools.Rect, tool);
+                FitRail(_tools, RailWidth, menu.Tools.Count, RailButton);
+
+                Clear(_sections.Rect);
+                foreach (MenuBlock section in menu.Sections)
+                {
+                    if (page) BuildRailButton(_sections.Rect, section);
+                    else MakeButton(_sections.Rect, section.Text, UiTheme.Surface, UiTheme.Text, Click(section.Action), true, 68f, -1f, true, section.Icon);
+                }
+                FitRail(_sections, page ? RailWidth : SectionsWidth, menu.Sections.Count, page ? RailButton : 68f);
+
+                Clear(_strip.Rect);
+                bool actions = false;
+                foreach (MenuBlock b in menu.Strip) if (b.Kind == MenuKind.Row) actions = true;
+                _strip.Rect.sizeDelta = new Vector2(actions ? 980f : 720f, _strip.Rect.sizeDelta.y);
+                BuildBlocks(_strip.Rect, menu.Strip);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_strip.Rect);
+            }
+            if (_dockOpen) LayoutRebuilder.ForceRebuildLayoutImmediate(_dock.Rect);
+            if (!page) { _builtPage = null; return; }
+
+            _title.text = _arc ? menu.PageTitle : menu.Title;
             Clear(_headBox);
-            Clear(_railBox);
+            Clear(_barButtons);
             Clear(_topBox);
             Clear(_content);
             Clear(_bottomBox);
-            foreach (MenuBlock section in menu.Rail) BuildRailButton(section);
-            BuildBlocks(_headBox, menu.Head);
+            if (!_arc) BuildBlocks(_headBox, menu.Head);
+            if (_arc) MakeButton(_barButtons, "", UiTheme.Surface, UiTheme.Text, Click(menu.ClosePage), true, 64f, 64f, false, "close", "Закрыть");
+            else AddDockButton(_barButtons);
             BuildBlocks(_topBox, menu.Top);
             BuildBlocks(_content, menu.Body);
             BuildBlocks(_bottomBox, menu.Bottom);
-            _headBox.gameObject.SetActive(menu.Head.Count > 0);
+            _headBox.gameObject.SetActive(!_arc && menu.Head.Count > 0);
+            _topBox.gameObject.SetActive(menu.Top.Count > 0);
             _bottomBox.gameObject.SetActive(menu.Bottom.Count > 0);
-            _railBox.gameObject.SetActive(menu.Rail.Count > 0);
             BuildDialog(menu.Dialog);
+            _root.sizeDelta = _arc ? pageSize : wideSize;
             LayoutRebuilder.ForceRebuildLayoutImmediate(_root);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_content);   // список внутри окна прокрутки первый вызов не раскладывает
+            if (_arc)
+            {
+                // Короткая страница - низкое окно: пустой низ не закрывает комнату.
+                float spare = _scroll.viewport.rect.height - _content.rect.height;
+                if (spare > 1f)
+                {
+                    _root.sizeDelta = new Vector2(pageSize.x, Mathf.Max(260f, pageSize.y - spare));
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(_root);
+                }
+            }
             if (menu.Page != _builtPage)
             {
                 _builtPage = menu.Page;
                 if (_scroll != null) _scroll.verticalNormalizedPosition = 1f;   // новая вкладка - с начала
             }
+        }
+
+        private const float RailButton = 82f;
+
+        private static void FitRail(Island rail, float width, int count, float button)
+        {
+            rail.Rect.sizeDelta = new Vector2(width, 24f + count * button + Mathf.Max(0, count - 1) * 8f);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(rail.Rect);
         }
 
         private static void Clear(RectTransform parent)
@@ -789,6 +951,7 @@ namespace XrInterior.EditorXR
             const float pad = 16f;
             bool low = height < 120f;     // низкая карточка: иконка слева, текст справа
             low = low || (b.Picture != null && height < 160f);
+            if (!low && height < 190f && b.Badge.Length == 0) { BuildTile(button, card, b, height); return; }
             bool plan = !low && (b.Picture != null || b.Badge.Length > 0);
             float textTop, textLeft = pad;
 
@@ -885,10 +1048,31 @@ namespace XrInterior.EditorXR
             AddIcon(mark, "check", UiTheme.OnAccent, 24f);
         }
 
-        // Раздел редактора: иконка, под ней подпись.
-        private void BuildRailButton(MenuBlock b)
+        // Предмет каталога: картинка (или иконка) сверху, под ней название до двух строк и размер.
+        private void BuildTile(Button button, RectTransform card, MenuBlock b, float height)
         {
-            Button button = MakeButton(_railBox, "", b.On ? UiTheme.Selected : UiTheme.Surface, UiTheme.Text, Click(b.Action), b.Enabled, 82f, -1f, false, null, b.Text);
+            const float pad = 10f;
+            RectTransform plate = NewRect("Подложка картинки", card);
+            Band(plate, pad, height - 92f, pad, pad);
+            Image back = plate.gameObject.AddComponent<Image>();
+            Skin(back, b.Picture != null ? UiTheme.PlanBack : UiTheme.Selected, UiTheme.RadiusSmall);
+            back.raycastTarget = false;
+            if (b.Picture != null) AddPicture(plate, b.Picture);
+            else AddIcon(plate, b.Icon, UiTheme.AccentText, 44f);
+
+            Text title = MakeText(card, b.Text, 20, true, UiTheme.Text, TextAnchor.MiddleLeft);
+            FitOneLine(title, 15);
+            Band(title.rectTransform, height - 80f, 48f, pad + 2f, pad);
+            Text note = MakeText(card, b.Note, 18, false, UiTheme.TextDim, TextAnchor.MiddleLeft);
+            FitOneLine(note, 14);
+            Band(note.rectTransform, height - 33f, 26f, pad + 2f, pad);
+            if (b.On) AddOutline(button, UiTheme.Accent, 3);
+        }
+
+        // Инструмент или раздел: иконка, под ней подпись.
+        private void BuildRailButton(RectTransform parent, MenuBlock b)
+        {
+            Button button = MakeButton(parent, "", b.On ? UiTheme.Selected : UiTheme.Surface, UiTheme.Text, Click(b.Action), b.Enabled, RailButton, -1f, false, null, b.Text);
             var rect = (RectTransform)button.transform;
             Image icon = AddIcon(rect, b.Icon, b.On ? UiTheme.AccentText : UiTheme.TextDim, 34f);
             if (icon != null)
@@ -1053,7 +1237,6 @@ namespace XrInterior.EditorXR
             line.type = Image.Type.Sliced;
             line.color = UiTheme.Line;
             line.raycastTarget = false;
-            if (_collapsed) _dialog.gameObject.SetActive(false);
         }
 
         private void BuildButton(RectTransform parent, MenuBlock b)
@@ -1066,7 +1249,7 @@ namespace XrInterior.EditorXR
             else if (b.Tone == MenuTone.Danger) { back = UiTheme.DangerBack; ink = UiTheme.DangerText; }
 
             Button button = MakeButton(parent, b.Text, back, ink, b.Enabled ? Click(b.Action) : null, b.Enabled, 64f,
-                b.Width > 0f ? b.Width : -1f, false, b.Icon, b.Text.Length > 0 ? null : b.Icon);
+                b.Width > 0f ? b.Width : -1f, false, b.Icon, b.Text.Length > 0 ? null : b.Note.Length > 0 ? b.Note : b.Icon);
             if (b.On) AddOutline(button, UiTheme.Accent, 3);
         }
 
@@ -1231,7 +1414,7 @@ namespace XrInterior.EditorXR
                 label.fontSize = 24;
                 label.color = textColor;
                 label.alignment = left ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
-                label.resizeTextForBestFit = picture == null;   // с иконкой размер подбирает XrButtonLabel
+                label.resizeTextForBestFit = picture == null && left;   // в остальных кнопках размер подбирает XrButtonLabel: он не рвёт слова
                 label.resizeTextMinSize = 14;
                 label.resizeTextMaxSize = 24;
                 label.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -1252,6 +1435,11 @@ namespace XrInterior.EditorXR
                 pair.Label = label;
                 pair.Left = left;
             }
+            else if (!left)
+            {
+                XrButtonLabel single = rect.gameObject.AddComponent<XrButtonLabel>();
+                single.Label = label;
+            }
             return button;
         }
 
@@ -1269,7 +1457,7 @@ namespace XrInterior.EditorXR
             if (!_built || _hidden) return;
             Camera cam = GetHead();
             if (cam == null) return;
-            if (_canvas.worldCamera != cam) _canvas.worldCamera = cam;
+            foreach (Island i in _islands) if (i.Canvas.worldCamera != cam) i.Canvas.worldCamera = cam;
 
             Transform eyes = cam.transform;
             Vector3 flat = eyes.forward;
@@ -1316,7 +1504,7 @@ namespace XrInterior.EditorXR
             _following = false;
         }
 
-        // «Ко мне»: панель встаёт перед пользователем (с руки тоже снимается).
+        // «Поставить передо мной»: панель встаёт перед пользователем (с руки тоже снимается).
         private void BringToUser()
         {
             Camera cam = GetHead();
@@ -1332,6 +1520,12 @@ namespace XrInterior.EditorXR
         private void Summon()
         {
             Camera cam = GetHead();
+            if (_collapsed && !_hidden)
+            {
+                SetCollapsed(false);
+                if (!_onWrist) BringToUser();
+                return;
+            }
             if (_hidden)
             {
                 SetHidden(false);
@@ -1350,9 +1544,11 @@ namespace XrInterior.EditorXR
         private void SetHidden(bool hidden)
         {
             _hidden = hidden;
-            _canvas.enabled = !hidden;
-            var raycaster = GetComponent<TrackedDeviceGraphicRaycaster>();
-            if (raycaster != null) raycaster.enabled = !hidden;
+            foreach (Island i in _islands)
+            {
+                i.Canvas.enabled = !hidden;
+                i.Raycaster.enabled = !hidden;
+            }
         }
 
         private void ToggleWrist()
@@ -1368,8 +1564,8 @@ namespace XrInterior.EditorXR
                 return;
             }
             _onWrist = on;
-            ApplySize();
-            if (_wristLabel != null) _wristLabel.text = on ? "В воздух" : "На руку";
+            transform.localScale = Vector3.one * (on ? wristScale : 1f);
+            _builtVersion = -1;   // на руке панели стоят плоско, в воздухе - дугой
             if (!on) BringToUser();
         }
 
@@ -1378,7 +1574,7 @@ namespace XrInterior.EditorXR
         {
             Transform hand = FindLeftHand();
             if (hand == null) { SetWrist(false); return; }
-            float height = _root.sizeDelta.y * _root.localScale.y;
+            float height = StageHeight * pixelsToMeters * wristScale;
             Vector3 position = hand.position + Vector3.up * (wristLift + height);   // pivot панели - верхний край
             Vector3 look = position - eyes.position;
             look.y = 0f;

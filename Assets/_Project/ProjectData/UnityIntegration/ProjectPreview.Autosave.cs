@@ -32,7 +32,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             try
             {
                 _projects.Load(list[0].Id);
-                _status = "Открыт последний проект «" + _projects.Current.Name + "». Все проекты - на вкладке «Проекты».";
+                _status = "Открыт последний проект «" + _projects.Current.Name + "». Все проекты - в главном меню.";
                 return true;
             }
             catch (System.Exception ex)
@@ -83,6 +83,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             }
             _projectList = null;
             AttachCommands();
+            _collect = false;
             _groupPicker.Clear();
             _measure.Clear();
             _framed = false;

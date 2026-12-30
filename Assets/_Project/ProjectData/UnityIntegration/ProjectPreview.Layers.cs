@@ -71,12 +71,33 @@ namespace XrInterior.ProjectData.UnityIntegration
             OnSelectionChanged(_selection.Key);
         }
 
-        private void ToggleMarkSelected()
+        private bool _collect;   // «Ещё»: каждый следующий выбранный предмет сам добавляется к отмеченным
+
+        private void StartCollecting()
         {
             if (_selection.KindOf(_projects.Current) != SelectionKind.Object) { _status = "Сначала выберите предмет."; return; }
-            bool on = _groupPicker.Toggle(_selection.SelectedId);
-            _status = (on ? "Предмет отмечен для группы" : "Отметка снята") + ". Отмечено: " + _groupPicker.Count + ".";
+            _collect = true;
             OnSelectionChanged(_selection.Key);
+            _status = "Выберите лучом остальные предметы, потом нажмите «Сгруппировать».";
+        }
+
+        // Вызывается при каждой смене выбора.
+        private void CollectForGroup()
+        {
+            Project p = _projects != null ? _projects.Current : null;
+            if (!_collect || p == null || _selection.KindOf(p) != SelectionKind.Object) return;
+            if (_groupPicker.Contains(_selection.SelectedId)) return;
+            _groupPicker.Toggle(_selection.SelectedId);
+            _status = "Отмечено предметов: " + _groupPicker.Count + ".";
+        }
+
+        private void UnmarkSelected()
+        {
+            _collect = false;
+            if (_groupPicker.Contains(_selection.SelectedId)) _groupPicker.Toggle(_selection.SelectedId);
+            _status = "Отметка снята. Отмечено: " + _groupPicker.Count + ".";
+            _collect = _groupPicker.Count > 0;
+            _selection.Clear();
         }
 
         private void GroupMarked()
@@ -85,12 +106,14 @@ namespace XrInterior.ProjectData.UnityIntegration
             ToolResult r = _tools.Group(new List<string>(_groupPicker.Ids));
             Report(r);
             if (!r.Success) return;
+            _collect = false;
             _groupPicker.Clear();
             OnSelectionChanged(_selection.Key);
         }
 
         private void ClearMarks()
         {
+            _collect = false;
             _groupPicker.Clear();
             _status = "Отметки сняты.";
             OnSelectionChanged(_selection.Key);

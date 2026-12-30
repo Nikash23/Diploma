@@ -1,5 +1,6 @@
-// Экраны редактора (Figma, Q-10 … Q-18, Q-20): каталог, карточка предмета, свойства выбранного, материалы, слои,
-// группы, варианты и шаги привязки. Слева - колонка разделов, сверху - «Проекты», «Отменить», «Повторить».
+// Экраны редактора (Figma, Q-10 … Q-18, Q-20). Раскладка как в Figma: сверху строка с названием, VR/MR, отменой,
+// главным меню и сохранением; слева шесть инструментов; справа разделы; открытый раздел - отдельное окно справа.
+// Снизу полоска: сообщение и действия с выбранным предметом, стеной или группой.
 // Здесь только описание блоков меню; сами действия - в остальных частях ProjectPreview и в EditorTools.
 
 using System;
@@ -10,8 +11,22 @@ namespace XrInterior.ProjectData.UnityIntegration
 {
     public partial class ProjectPreview
     {
+        private const string TabProps = "props";
         private const string TabMaterials = "materials";
-        private const string TabGroups = "groups";
+        private const string TabWalls = "walls";
+        private const string TabOpenings = "openings";
+
+        private const string ToolSelect = "select";
+        private const string ToolMove = "move";
+        private const string ToolRotate = "rotate";
+        private const string ToolMeasure = "measure";
+        private const string ToolWall = "wall";
+        private const string ToolOpening = "opening";
+        private string _tool = ToolSelect;
+
+        private const float MessageSeconds = 7f;   // сколько держится сообщение внизу
+        private string _shownStatus = "";
+        private float _statusUntil;
 
         // Шаг сетки и поворота (Q-17). Один и тот же объект получает EditorTools, поэтому шаг действует и на луч, и на кнопки.
         private readonly SnapSettings _snapSteps = new SnapSettings();
@@ -33,85 +48,245 @@ namespace XrInterior.ProjectData.UnityIntegration
         private void BuildEditorScreen(MenuModel menu, UiState ui)
         {
             Project p = _projects.Current;
+            menu.Arc = true;
             menu.Page = _tab + (_tab == TabAdd && _itemDetails ? "/item" : "");
             menu.Title = p.Name;
-            menu.Subtitle = (mixedReality ? "MR" : "VR") + (ui.ActiveVariantName.Length > 0 ? " · " + ui.ActiveVariantName : "") + SaveMark();
+            menu.Subtitle = (ui.ActiveVariantName.Length > 0 ? ui.ActiveVariantName : "Проект") + SaveMark();
 
-            menu.Rail.Add(TabButton(TabEdit, "Правка", "select"));
-            menu.Rail.Add(TabButton(TabAdd, "Каталог", "catalog"));
-            menu.Rail.Add(TabButton(TabMaterials, "Материалы", "materials"));
-            menu.Rail.Add(TabButton(TabLayers, "Слои", "layers"));
-            menu.Rail.Add(TabButton(TabGroups, "Группы", "group"));
-            menu.Rail.Add(TabButton(TabVariants, "Варианты", "variants"));
-            menu.Rail.Add(TabButton(TabMeasure, "Измерить", "measure"));
-            menu.Rail.Add(TabButton(TabProject, "Ещё", "settings"));
+            menu.Modes.Add(MenuBlock.Button("VR", () => SwitchMode(false), true, !mixedReality).Wide(76f));
+            menu.Modes.Add(MenuBlock.Button("MR", () => SwitchMode(true), true, mixedReality).Wide(76f));
+            menu.Head.Add(IconButton("undo", "Отменить", UndoAction, ui.CanUndo));
+            menu.Head.Add(IconButton("redo", "Повторить", RedoAction, ui.CanRedo));
+            menu.Head.Add(MenuBlock.Button("Главное меню", () => OpenTab(TabProjects)).WithIcon("home").Wide(240f));
+            menu.Head.Add(MenuBlock.Button("Сохранить", SaveFromMenu).WithIcon("save").Wide(196f));
 
-            List<MenuBlock> top = menu.Top;
-            top.Add(MenuBlock.Row(
-                TabButton(TabProjects, "Проекты", "open"),
-                MenuBlock.Button("Отменить", UndoAction, ui.CanUndo).WithIcon("undo"),
-                MenuBlock.Button("Повторить", RedoAction, ui.CanRedo).WithIcon("redo")));
-            if (_status.Length > 0) top.Add(MenuBlock.Status("» " + _status).As(MenuTone.Message));
-            if (mixedReality && RoomBinding != null && !RoomBinding.Bound)
-                top.Add(MenuBlock.Status("Привязка к комнате: " + RoomBinding.Status).As(MenuTone.Warning));
-            if (ConfirmPending)
-            {
-                top.Add(MenuBlock.Status("Внимание: " + _confirmText).As(MenuTone.Warning));
-                top.Add(MenuBlock.Row(MenuBlock.Button("Оставить здесь", KeepHere), MenuBlock.Button("Вернуть", PutBack)));
-            }
-            if (_measure.Active && _tab != TabMeasure)
-                top.Add(MenuBlock.Button("Идёт измерение. Выключить", ToggleMeasure, true, true).WithIcon("measure"));
+            menu.Tools.Add(ToolButton(ToolSelect, "Выбрать", "select"));
+            menu.Tools.Add(ToolButton(ToolMove, "Двигать", "move"));
+            menu.Tools.Add(ToolButton(ToolRotate, "Вращать", "rotate_l"));
+            menu.Tools.Add(ToolButton(ToolMeasure, "Измерить", "measure"));
+            menu.Tools.Add(ToolButton(ToolWall, "Стена", "wall"));
+            menu.Tools.Add(ToolButton(ToolOpening, "Проём", "window"));
 
+            menu.Sections.Add(SectionButton(TabAdd, "Каталог", "catalog"));
+            menu.Sections.Add(SectionButton(TabProps, "Свойства", "settings"));
+            menu.Sections.Add(SectionButton(TabMaterials, "Материалы", "materials"));
+            menu.Sections.Add(SectionButton(TabLayers, "Слои", "layers"));
+            menu.Sections.Add(SectionButton(TabVariants, "Варианты", "variants"));
+
+            menu.ClosePage = () => OpenTab(TabEdit);
             switch (_tab)
             {
-                case TabAdd: AddCatalogPage(menu, ui); break;
-                case TabMaterials: AddMaterialsPage(menu, ui); break;
-                case TabLayers: AddLayersPage(menu.Body); break;
-                case TabGroups: AddGroupsPage(menu, ui); break;
-                case TabVariants: AddVariantsPage(menu, ui); break;
-                case TabMeasure: AddMeasurePage(menu); break;
-                case TabProject: AddMorePage(menu.Body, ui); break;
-                default: AddEditPage(menu, ui); break;
+                case TabAdd: menu.PageTitle = "Каталог"; AddCatalogPage(menu, ui); break;
+                case TabProps: AddPropertiesPage(menu, ui); break;
+                case TabMaterials: menu.PageTitle = "Материалы"; AddMaterialsPage(menu, ui); break;
+                case TabLayers: menu.PageTitle = "Слои"; AddLayersPage(menu.Body); break;
+                case TabVariants: menu.PageTitle = "Варианты"; AddVariantsPage(menu, ui); break;
+                case TabMeasure: menu.PageTitle = "Измерение"; AddMeasurePage(menu); break;
+                case TabWalls: menu.PageTitle = "Стены"; AddWallsPage(menu, ui); break;
+                case TabOpenings: menu.PageTitle = "Окна и двери"; AddOpeningsPage(menu, ui); break;
+                case TabProject: menu.PageTitle = "Настройки проекта"; AddMorePage(menu.Body, ui); break;
             }
+            AddStrip(menu.Strip, ui);
+        }
+
+        private static MenuBlock IconButton(string icon, string name, Action action, bool enabled = true)
+        {
+            MenuBlock b = MenuBlock.Button("", action, enabled).WithIcon(icon).Wide(68f);
+            b.Note = name;   // подпись для экранного меню и Console
+            return b;
+        }
+
+        private MenuBlock SectionButton(string tab, string title, string icon)
+        {
+            string t = tab;
+            return MenuBlock.Button(title, () => OpenTab(t), true, _tab == tab).WithIcon(icon);
+        }
+
+        private MenuBlock ToolButton(string tool, string title, string icon)
+        {
+            string t = tool;
+            return MenuBlock.Button(title, () => PickTool(t), true, _tool == tool).WithIcon(icon);
+        }
+
+        private void PickTool(string tool)
+        {
+            if (tool != ToolMeasure && _measure.Active) ToggleMeasure();   // выбран другой инструмент - измерение закончено
+            switch (tool)
+            {
+                case ToolMove:
+                case ToolRotate: OpenTab(TabProps); break;
+                case ToolMeasure:
+                    OpenTab(TabMeasure);
+                    if (!_measure.Active) ToggleMeasure();
+                    break;
+                case ToolWall: OpenTab(TabWalls); break;
+                case ToolOpening: OpenTab(TabOpenings); break;
+                default: OpenTab(TabEdit); break;
+            }
+            _tool = tool;
+        }
+
+        private void SaveFromMenu()
+        {
+            bool dirty = _projects.IsDirty;
+            _status = "";
+            SaveNow();
+            if (_status.Length == 0) _status = dirty ? "Проект сохранён." : "Всё уже сохранено: проект сохраняется сам после каждого изменения.";
         }
 
         // ---------------------------------------------------------------------
-        // Правка (Q-13, Q-17)
+        // Полоска снизу: сообщение, вопрос, действия с выбранным
         // ---------------------------------------------------------------------
 
-        private void AddEditPage(MenuModel menu, UiState ui)
+        private void AddStrip(List<MenuBlock> m, UiState ui)
+        {
+            if (_status != _shownStatus)
+            {
+                _shownStatus = _status;
+                _statusUntil = Time.unscaledTime + MessageSeconds;
+            }
+            if (_status.Length > 0 && Time.unscaledTime < _statusUntil) m.Add(MenuBlock.Status("» " + _status).As(MenuTone.Message));
+            if (mixedReality && RoomBinding != null && !RoomBinding.Bound)
+                m.Add(MenuBlock.Status("Привязка к комнате: " + RoomBinding.Status).As(MenuTone.Warning));
+            if (ConfirmPending)
+            {
+                m.Add(MenuBlock.Status("Внимание: " + _confirmText).As(MenuTone.Warning));
+                m.Add(MenuBlock.Row(MenuBlock.Button("Оставить здесь", KeepHere), MenuBlock.Button("Вернуть", PutBack)));
+                return;
+            }
+            if (_measure.Active)
+            {
+                if (_tab != TabMeasure)
+                    m.Add(MenuBlock.Row(MenuBlock.Label("Идёт измерение: луч ставит точки.").Wide(1f),
+                        MenuBlock.Button("Закончить", () => PickTool(ToolSelect)).WithIcon("close").Wide(200f)));
+                return;
+            }
+            if (_groupPicker.Count > 0) { AddGroupStrip(m, ui); return; }
+
+            switch (ui.Kind)
+            {
+                case SelectionKind.Object: if (_tab != TabProps) AddObjectStrip(m, ui); break;
+                case SelectionKind.Wall:
+                    if (_tab == TabWalls || _tab == TabOpenings || _tab == TabProps) break;
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Label(ui.WallIsMain ? "Основная стена" : "Перегородка").Wide(1f),
+                        MenuBlock.Button("Материал", () => OpenTab(TabMaterials)).WithIcon("materials").Wide(190f),
+                        MenuBlock.Button("Окно или дверь", () => OpenTab(TabOpenings)).WithIcon("window").Wide(250f),
+                        IconButton("close", "Снять выбор", _selection.Clear)));
+                    break;
+                case SelectionKind.Floor:
+                case SelectionKind.Ceiling:
+                    if (_tab == TabMaterials) break;
+                    m.Add(MenuBlock.Row(
+                        MenuBlock.Label(ui.SelectionLabel).Wide(1f),
+                        MenuBlock.Button("Материал", () => OpenTab(TabMaterials)).WithIcon("materials").Wide(190f),
+                        IconButton("close", "Снять выбор", _selection.Clear)));
+                    break;
+                default:
+                    if (_tab == TabEdit && m.Count == 0)
+                        m.Add(MenuBlock.Label("Наведите луч на предмет, стену, пол или потолок и нажмите триггер."));
+                    break;
+            }
+        }
+
+        private void AddObjectStrip(List<MenuBlock> m, UiState ui)
+        {
+            PlacedObject o = SelectedObject();
+            if (o == null) return;
+            string id = o.Id;
+            CatalogItem item = _catalog != null ? _catalog.GetItem(o.CatalogId) : null;
+            string name = item != null ? item.Name : o.CatalogId;
+            int group = GroupRules.Members(_projects.Current, id).Count;
+            bool grouped = group >= GroupRules.MinMembers;
+
+            var row = new List<MenuBlock> { MenuBlock.Label(grouped ? name + " · группа из " + group : name).Wide(1f) };
+            if (o.Locked)
+                row.Add(MenuBlock.Button("Открепить", () => SetObjectLocked(id, false)).WithIcon("unlock").Wide(200f));
+            else
+            {
+                float angle = _snapSteps.RotationStepDegrees;
+                string text = angle.ToString("0") + "°";
+                if (grouped) row.Add(MenuBlock.Button("Разгруппировать", UngroupSelected).WithIcon("ungroup").Wide(250f));
+                else if (!ui.IsWallItem && !StructureRules.IsStructure(o)) row.Add(MenuBlock.Button("Ещё", StartCollecting).WithIcon("plus").Wide(128f));
+                if (!ui.IsWallItem)
+                {
+                    row.Add(MenuBlock.Button(text, () => RotateSelected(-angle)).WithIcon("rotate_l").Wide(112f));
+                    row.Add(MenuBlock.Button(text, () => RotateSelected(angle)).WithIcon("rotate_r").Wide(112f));
+                }
+                row.Add(IconButton("duplicate", "Дублировать", DuplicateSelected));
+                row.Add(IconButton("lock", "Закрепить на месте", () => SetObjectLocked(id, true)));
+                MenuBlock delete = IconButton("delete", "Удалить", DeleteSelected);
+                delete.Tone = MenuTone.Danger;
+                row.Add(delete);
+            }
+            m.Add(MenuBlock.Row(row.ToArray()));
+        }
+
+        private void AddGroupStrip(List<MenuBlock> m, UiState ui)
+        {
+            int count = _groupPicker.Count;
+            bool marked = ui.Kind == SelectionKind.Object && _groupPicker.Contains(_selection.SelectedId);
+            m.Add(MenuBlock.Row(
+                MenuBlock.Label("Отмечено: " + count).Wide(1f),
+                MenuBlock.Button("Сгруппировать", GroupMarked, count >= GroupRules.MinMembers).As(MenuTone.Primary, "group").Wide(250f),
+                MenuBlock.Button("Убрать этот", UnmarkSelected, marked).WithIcon("minus").Wide(210f),
+                MenuBlock.Button("Снять все", ClearMarks).WithIcon("close").Wide(180f)));
+            if (count < GroupRules.MinMembers) m.Add(MenuBlock.Label("Выберите лучом остальные предметы. Предметы на стене в группы не входят."));
+        }
+
+        // ---------------------------------------------------------------------
+        // Свойства выбранного (Q-13, Q-17)
+        // ---------------------------------------------------------------------
+
+        private void AddPropertiesPage(MenuModel menu, UiState ui)
         {
             List<MenuBlock> m = menu.Body;
+            menu.PageTitle = "Свойства";
             switch (ui.Kind)
             {
                 case SelectionKind.Object: AddObjectProperties(menu, ui); break;
                 case SelectionKind.Wall: AddWallProperties(menu, ui); break;
                 case SelectionKind.Floor:
                 case SelectionKind.Ceiling:
-                    m.Add(Title(ui.SelectionLabel));
+                    menu.PageTitle = ui.SelectionLabel;
                     AddMaterialLine(m, ui);
                     break;
                 default:
-                    m.Add(Title("Ничего не выбрано"));
-                    m.Add(MenuBlock.Label("Наведите луч на предмет, стену, пол или потолок и нажмите триггер. Или выберите кнопками ниже."));
+                    m.Add(MenuBlock.Label("Ничего не выбрано. Наведите луч на предмет, стену, пол или потолок и нажмите триггер. Или выберите кнопками ниже."));
+                    AddSnapControls(m);
                     break;
             }
 
             m.Add(MenuBlock.Space());
-            if (AddHeader(m, "snap", "Шаг сетки и поворота")) AddSnapControls(m);
-            if (AddHeader(m, "pick", "Выбрать кнопками"))
+            if (!AddHeader(m, "pick", "Выбрать кнопками")) return;
+            m.Add(MenuBlock.Row(
+                MenuBlock.Button("← Предмет", () => SelectCycle(SelectionKind.Object, -1)),
+                MenuBlock.Button("Предмет →", () => SelectCycle(SelectionKind.Object, 1))));
+            AddWallPicker(m);
+            m.Add(MenuBlock.Row(
+                MenuBlock.Button("Пол", SelectFloor, ui.HasRoom, ui.Kind == SelectionKind.Floor),
+                MenuBlock.Button("Потолок", SelectCeiling, ui.HasRoom, ui.Kind == SelectionKind.Ceiling),
+                MenuBlock.Button("Снять выбор", _selection.Clear, ui.Kind != SelectionKind.None)));
+        }
+
+        private void AddWallPicker(List<MenuBlock> m)
+        {
+            m.Add(MenuBlock.Row(
+                MenuBlock.Button("← Стена", () => SelectCycle(SelectionKind.Wall, -1)),
+                MenuBlock.Button("Стена →", () => SelectCycle(SelectionKind.Wall, 1))));
+        }
+
+        // Значение и две кнопки под ним, как поля X, Y, Z в Figma.
+        private static MenuBlock Axis(string title, string value, Action<float> change)
+        {
+            return MenuBlock.Stack(1f, true, new List<MenuBlock>
             {
-                m.Add(MenuBlock.Row(
-                    MenuBlock.Button("← Предмет", () => SelectCycle(SelectionKind.Object, -1)),
-                    MenuBlock.Button("Предмет →", () => SelectCycle(SelectionKind.Object, 1))));
-                m.Add(MenuBlock.Row(
-                    MenuBlock.Button("← Стена", () => SelectCycle(SelectionKind.Wall, -1)),
-                    MenuBlock.Button("Стена →", () => SelectCycle(SelectionKind.Wall, 1))));
-                m.Add(MenuBlock.Row(
-                    MenuBlock.Button("Пол", SelectFloor, ui.HasRoom, ui.Kind == SelectionKind.Floor),
-                    MenuBlock.Button("Потолок", SelectCeiling, ui.HasRoom, ui.Kind == SelectionKind.Ceiling),
-                    MenuBlock.Button("Снять выбор", _selection.Clear, ui.Kind != SelectionKind.None)));
-            }
+                MenuBlock.Label(title),
+                Title(value),
+                MenuBlock.Row(
+                    MenuBlock.Button("", () => change(-1f)).WithIcon("minus"),
+                    MenuBlock.Button("", () => change(1f)).WithIcon("plus"))
+            });
         }
 
         private void AddObjectProperties(MenuModel menu, UiState ui)
@@ -123,7 +298,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             CatalogItem item = _catalog != null ? _catalog.GetItem(o.CatalogId) : null;
             int group = GroupRules.Members(p, o.Id).Count;
 
-            m.Add(Title(item != null ? item.Name : o.CatalogId));
+            menu.PageTitle = item != null ? item.Name : o.CatalogId;
             m.Add(MenuBlock.Label("Состояние: " + (o.State == ElementState.Existing ? "существующее" : "проектируемое")
                 + " · слой «" + LayerIds.NameOf(o.Layer) + "»"
                 + (group >= GroupRules.MinMembers ? " · в группе из " + group : "")));
@@ -139,10 +314,12 @@ namespace XrInterior.ProjectData.UnityIntegration
             }
             else
             {
-                m.Add(Stepper("Влево / вправо", Num(o.Position.X) + " м", v => MoveSelected(v * step, 0f)));
-                m.Add(Stepper("Назад / вперёд", Num(o.Position.Z) + " м", v => MoveSelected(0f, v * step)));
-                m.Add(Stepper("Поворот", Num(o.Rotation.Y, "0.#") + "°", v => RotateSelected(v * _snapSteps.RotationStepDegrees)));
+                m.Add(MenuBlock.Columns(
+                    Axis("Вбок", Num(o.Position.X) + " м", v => MoveSelected(v * step, 0f)),
+                    Axis("Вперёд", Num(o.Position.Z) + " м", v => MoveSelected(0f, v * step)),
+                    Axis("Поворот", Num(o.Rotation.Y, "0.#") + "°", v => RotateSelected(v * _snapSteps.RotationStepDegrees))));
             }
+            AddSnapControls(m);
 
             AddMaterialLine(m, ui);
             string id = o.Id;
@@ -158,7 +335,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             Wall w = _projects.Current.Walls.Find(x => x.Id == _selection.SelectedId);
             if (w == null) return;
 
-            m.Add(Title(ui.WallIsMain ? "Основная стена" : "Перегородка"));
+            if (_tab == TabProps) menu.PageTitle = ui.WallIsMain ? "Основная стена" : "Перегородка";
+            else m.Add(Title(ui.WallIsMain ? "Основная стена" : "Перегородка"));
             if (ui.WallIsMain)
             {
                 m.Add(MenuBlock.Label("Её можно покрасить и добавить окно или дверь. Двигать и удалять нельзя."));
@@ -174,12 +352,74 @@ namespace XrInterior.ProjectData.UnityIntegration
                 m.Add(Stepper("Толщина", Num(w.Thickness) + " м", v => ResizeSelected(0f, v * EditorTools.ThicknessStep)));
                 m.Add(Stepper("Поворот", "по 90°", v => RotateSelected(v * EditorTools.WallRotationStep)));
             }
-            m.Add(MenuBlock.Row(
-                MenuBlock.Button("Окно", () => AddOpeningToSelected(OpeningType.Window)).WithIcon("window"),
-                MenuBlock.Button("Дверь", () => AddOpeningToSelected(OpeningType.Door)).WithIcon("plus")));
+            m.Add(MenuBlock.Button("Окна и двери", () => OpenTab(TabOpenings)).WithIcon("window"));
             AddMaterialLine(m, ui);
             if (!ui.WallIsMain)
                 menu.Bottom.Add(MenuBlock.Row(MenuBlock.Button("Удалить", DeleteSelected).As(MenuTone.Danger, "delete")));
+        }
+
+        // ---------------------------------------------------------------------
+        // Инструменты «Стена» и «Проём»
+        // ---------------------------------------------------------------------
+
+        private void AddWallsPage(MenuModel menu, UiState ui)
+        {
+            List<MenuBlock> m = menu.Body;
+            menu.Top.Add(MenuBlock.Button("Добавить перегородку", AddPartitionAction, ui.HasRoom).As(MenuTone.Primary, "plus"));
+            AddWallPicker(menu.Top);
+            if (ui.Kind == SelectionKind.Wall) { AddWallProperties(menu, ui); return; }
+            m.Add(MenuBlock.Label("Выберите стену лучом или кнопками. Перегородку можно двигать, поворачивать и менять её размер, основную стену - покрасить."));
+        }
+
+        private void AddOpeningsPage(MenuModel menu, UiState ui)
+        {
+            List<MenuBlock> m = menu.Body;
+            bool wall = ui.Kind == SelectionKind.Wall;
+            AddWallPicker(menu.Top);
+            menu.Bottom.Add(MenuBlock.Row(
+                MenuBlock.Button("Добавить окно", () => AddOpeningToSelected(OpeningType.Window), wall).As(wall ? MenuTone.Primary : MenuTone.Normal, "window"),
+                MenuBlock.Button("Добавить дверь", () => AddOpeningToSelected(OpeningType.Door), wall).As(wall ? MenuTone.Primary : MenuTone.Normal, "plus")));
+            if (!wall)
+            {
+                m.Add(MenuBlock.Label("Выберите стену лучом или кнопками выше: на ней появится окно или дверь."));
+                return;
+            }
+
+            m.Add(Title(ui.WallIsMain ? "Основная стена" : "Перегородка"));
+            List<Opening> openings = WallRules.OpeningsOf(_projects.Current, _selection.SelectedId);
+            if (openings.Count == 0) m.Add(MenuBlock.Label("Окон и дверей на этой стене пока нет."));
+            float step = Mathf.Max(0.05f, _snapSteps.PositionStep);
+            foreach (Opening opening in openings)
+            {
+                Opening o = opening;
+                MenuBlock delete = IconButton("delete", "Удалить", () => RemoveOpening(o));
+                delete.Tone = MenuTone.Danger;
+                m.Add(MenuBlock.Plate(
+                    MenuBlock.Label((o.Type == OpeningType.Door ? "Дверь " : "Окно ") + Num(o.Width) + "×" + Num(o.Height) + " м").Wide(1f),
+                    IconButton("back", "Сдвинуть к началу стены", () => ShiftOpening(o, -step)),
+                    IconButton("next", "Сдвинуть к концу стены", () => ShiftOpening(o, step)),
+                    delete));
+            }
+            if (openings.Count > 0) m.Add(MenuBlock.Label("Стрелки двигают проём вдоль стены на " + Num(step) + " м."));
+        }
+
+        private void ShiftOpening(Opening o, float delta)
+        {
+            RunOnOpening(o, new UpdateOpeningCommand(o.Id, o.Offset + delta, o.Width, o.Height, o.SillHeight, o.MaterialId, "Сдвинуть проём"),
+                o.Type == OpeningType.Door ? "Дверь сдвинута." : "Окно сдвинуто.");
+        }
+
+        private void RemoveOpening(Opening o)
+        {
+            RunOnOpening(o, new RemoveOpeningCommand(o.Id), o.Type == OpeningType.Door ? "Дверь удалена." : "Окно удалено.");
+        }
+
+        private void RunOnOpening(Opening o, ICommand command, string done)
+        {
+            if (!ToolsReady()) return;
+            if (!IsEditable(o.WallId)) { _status = "Стену нельзя менять: " + LockReason(o.WallId); return; }
+            try { _commands.Execute(command); _status = done; }
+            catch (Exception ex) { _status = "Не получилось: " + ex.Message; }   // край стены или другой проём
         }
 
         private void AddMaterialLine(List<MenuBlock> m, UiState ui)
@@ -188,24 +428,26 @@ namespace XrInterior.ProjectData.UnityIntegration
             m.Add(MenuBlock.ColorLine(ui.SelectionColor, "Материал: " + ui.SelectionMaterialText, () => OpenTab(TabMaterials)));
         }
 
+        // Шаг сетки и поворота. Действует и на луч, и на кнопки «−» и «+».
         private void AddSnapControls(List<MenuBlock> m)
         {
-            m.Add(MenuBlock.Label("Шаг сетки, м. Действует на луч и на кнопки «−» и «+»."));
-            var grid = new List<MenuBlock>();
+            var grid = new List<MenuBlock> { MenuBlock.Label("Шаг, см").Wide(1f) };
             foreach (float value in GridSteps)
             {
                 float v = value;
-                grid.Add(MenuBlock.Button(Num(v), () => _snapSteps.PositionStep = v, true, Mathf.Abs(_snapSteps.PositionStep - v) < 0.001f));
+                grid.Add(MenuBlock.Button(Mathf.RoundToInt(v * 100f).ToString(), () => _snapSteps.PositionStep = v, true,
+                    Mathf.Abs(_snapSteps.PositionStep - v) < 0.001f).Wide(92f));
             }
-            m.Add(MenuBlock.Row(grid.ToArray()));
-            m.Add(MenuBlock.Label("Шаг поворота"));
-            var angles = new List<MenuBlock>();
+            var angles = new List<MenuBlock> { MenuBlock.Label("Шаг поворота").Wide(1f) };
             foreach (float value in AngleSteps)
             {
                 float v = value;
-                angles.Add(MenuBlock.Button(v.ToString("0") + "°", () => _snapSteps.RotationStepDegrees = v, true, Mathf.Abs(_snapSteps.RotationStepDegrees - v) < 0.1f));
+                angles.Add(MenuBlock.Button(v.ToString("0") + "°", () => _snapSteps.RotationStepDegrees = v, true,
+                    Mathf.Abs(_snapSteps.RotationStepDegrees - v) < 0.1f).Wide(92f));
             }
+            if (_tool != ToolRotate) m.Add(MenuBlock.Row(grid.ToArray()));
             m.Add(MenuBlock.Row(angles.ToArray()));
+            if (_tool == ToolRotate) m.Add(MenuBlock.Row(grid.ToArray()));
         }
 
         // ---------------------------------------------------------------------
@@ -273,12 +515,11 @@ namespace XrInterior.ProjectData.UnityIntegration
                 MenuBlock card = MenuBlock.Card(item.Name, SizeText(item), id == _pickedItem, () => PickItem(id));
                 card.Picture = ItemPictures.Get(item, ref mayShoot);
                 card.Icon = "catalog";
-                card.Height = 100f;
+                card.Height = 176f;
                 cards.Add(card);
             }
             if (cards.Count == 0) m.Add(MenuBlock.Label("Ничего не нашлось."));
-            AddCells(m, cards, 2);
-            m.Add(MenuBlock.Button("Добавить перегородку", AddPartitionAction, ui.HasRoom).WithIcon("wall"));
+            AddCells(m, cards, 3);
 
             menu.Bottom.Add(MenuBlock.Row(
                 MenuBlock.Button("Подробнее", () => _itemDetails = true, picked != null).WithIcon("search"),
@@ -403,7 +644,6 @@ namespace XrInterior.ProjectData.UnityIntegration
         private void AddLayersPage(List<MenuBlock> m)
         {
             Project p = _projects.Current;
-            m.Add(Title("Слои"));
             foreach (string layer in LayerRules.ListLayers(p))
             {
                 string id = layer;
@@ -419,43 +659,6 @@ namespace XrInterior.ProjectData.UnityIntegration
         }
 
         // ---------------------------------------------------------------------
-        // Группы (Q-20)
-        // ---------------------------------------------------------------------
-
-        private void AddGroupsPage(MenuModel menu, UiState ui)
-        {
-            List<MenuBlock> m = menu.Body;
-            Project p = _projects.Current;
-            string selected = ui.Kind == SelectionKind.Object ? _selection.SelectedId : null;
-            int groupSize = selected != null ? GroupRules.Members(p, selected).Count : 0;
-            bool grouped = groupSize >= GroupRules.MinMembers;
-            bool marked = selected != null && _groupPicker.Contains(selected);
-
-            m.Add(Title("Отмечено предметов: " + _groupPicker.Count));
-            m.Add(MenuBlock.Label("Выберите предмет лучом и отметьте его, потом следующий. Когда отмечены все, нажмите «Сгруппировать»: они будут двигаться вместе."));
-            m.Add(MenuBlock.Info("Выбран сейчас", selected != null ? ObjectName(p, selected) : "нет"));
-            m.Add(MenuBlock.Button(marked ? "Снять отметку" : "Отметить выбранный", ToggleMarkSelected, selected != null, marked)
-                .WithIcon(marked ? "minus" : "check"));
-            foreach (string id in _groupPicker.Ids) m.Add(MenuBlock.Label("•  " + ObjectName(p, id)));
-            m.Add(MenuBlock.Button("Снять все отметки", ClearMarks, _groupPicker.Count > 0).WithIcon("close"));
-            m.Add(MenuBlock.Space());
-            m.Add(MenuBlock.Info("Групп в проекте", GroupRules.CountGroups(p).ToString()));
-            if (grouped) m.Add(MenuBlock.Info("Выбранный предмет", "в группе из " + groupSize));
-            m.Add(MenuBlock.Label("Предметы, которые висят на стене, в группы не входят."));
-
-            menu.Bottom.Add(MenuBlock.Row(
-                MenuBlock.Button("Сгруппировать", GroupMarked, _groupPicker.Count >= GroupRules.MinMembers).As(MenuTone.Primary, "group"),
-                MenuBlock.Button("Разгруппировать", UngroupSelected, grouped).WithIcon("ungroup")));
-        }
-
-        private string ObjectName(Project p, string objectId)
-        {
-            PlacedObject o = p.Objects.Find(x => x.Id == objectId);
-            CatalogItem item = o != null && _catalog != null ? _catalog.GetItem(o.CatalogId) : null;
-            return item != null ? item.Name : "предмет";
-        }
-
-        // ---------------------------------------------------------------------
         // Варианты планировки (Q-16)
         // ---------------------------------------------------------------------
 
@@ -466,7 +669,6 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             List<MenuBlock> m = menu.Body;
             Project p = _projects.Current;
-            m.Add(Title("Варианты планировки"));
             bool mayDraw = true;
             foreach (VariantUi v in ui.Variants)
             {
@@ -511,7 +713,6 @@ namespace XrInterior.ProjectData.UnityIntegration
         private void AddMeasurePage(MenuModel menu)
         {
             List<MenuBlock> m = menu.Body;
-            m.Add(Title("Измерение"));
             m.Add(MenuBlock.Button(_measure.Active ? "Закончить измерение" : "Новое измерение", ToggleMeasure, true, _measure.Active)
                 .As(_measure.Active ? MenuTone.Normal : MenuTone.Primary, _measure.Active ? "close" : "plus"));
             m.Add(MenuBlock.Label(_measure.Active

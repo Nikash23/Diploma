@@ -145,7 +145,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public bool strictReality = false;
 
         /// <summary>Версия редактора B: видна в шапке меню, чтобы в шлеме было понятно, какая сборка стоит.</summary>
-        public const string EditorVersion = "B v10 от 30.12";
+        public const string EditorVersion = "B v11 от 31.12";
 
         private IRealityCollisionChecker _externalReality;
 
@@ -311,6 +311,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void OnSelectionChanged(string key)
         {
+            CollectForGroup();
             // Маркер горит над выбранным элементом, над всей его группой и над отмеченными для группы предметами (B-13).
             HashSet<string> lit = HighlightedKeys(key);
             foreach (KeyValuePair<string, GameObject> m in _markers)
@@ -901,7 +902,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private readonly Queue<Action> _pending = new Queue<Action>();
         private UiState _ui = new UiState();
         private bool _wallsAll;
-        private readonly HashSet<string> _closed = new HashSet<string> { "room", "reality", "exchange", "snap" };
+        private readonly HashSet<string> _closed = new HashSet<string> { "room", "reality", "exchange" };
         private Vector2 _scroll;
         private GUIStyle _label, _statusLabel, _button, _rowButton, _header, _swatchDark, _swatchLight, _toggle;
 
@@ -1121,8 +1122,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         }
 
         // ---------- вкладки меню ----------
-        // Меню разбито на вкладки, чтобы не листать один длинный список. Сверху всегда видны: проект, сообщение,
-        // выбранный элемент (нажатие открывает «Правку»), «Отменить» / «Повторить» и сами вкладки.
+        // Меню разбито на страницы, чтобы не листать один длинный список. В редакторе страница открывается отдельным окном
+        // справа, а строка сверху, инструменты и разделы видны всегда (BuildEditorScreen).
 
         private const string TabEdit = "edit";
         private const string TabAdd = "add";
@@ -1137,17 +1138,15 @@ namespace XrInterior.ProjectData.UnityIntegration
         /// <summary>Открытая вкладка меню.</summary>
         public string Tab { get { return _tab; } }
 
-        /// <summary>Открыть вкладку меню (edit, add, materials, layers, groups, variants, measure, project).</summary>
+        /// <summary>
+        /// Открыть страницу меню: edit - без страницы, на виду вся комната; props - свойства выбранного; walls, openings, add,
+        /// materials, layers, variants, measure, project - остальные; projects - список проектов.
+        /// </summary>
         public void OpenTab(string tab)
         {
             if (string.IsNullOrEmpty(tab)) return;
             _tab = tab;
-        }
-
-        private MenuBlock TabButton(string tab, string title, string icon)
-        {
-            string t = tab;
-            return MenuBlock.Button(title, () => OpenTab(t), true, _tab == tab).WithIcon(icon);
+            _tool = tab == TabWalls ? ToolWall : tab == TabOpenings ? ToolOpening : tab == TabMeasure ? ToolMeasure : ToolSelect;
         }
 
         private static MenuBlock Title(string text)
@@ -1243,8 +1242,11 @@ namespace XrInterior.ProjectData.UnityIntegration
             MenuModel menu = _menu;   // снимок: меняется только в Update, поэтому не «ломается» между Layout и Repaint
             GUILayout.Label(menu.Title, _statusLabel);
             DrawBlocks(menu.Head);
-            DrawBlocks(menu.Rail);
+            DrawInRow(menu.Modes);
+            DrawInRow(menu.Tools);
+            DrawInRow(menu.Sections);
             DrawBlocks(menu.Dialog);
+            DrawBlocks(menu.Strip);
             DrawBlocks(menu.Top);
             DrawBlocks(menu.Bottom);
             GUILayout.Space(4f);
@@ -1254,6 +1256,14 @@ namespace XrInterior.ProjectData.UnityIntegration
             GUILayout.EndScrollView();
 
             GUILayout.EndArea();
+        }
+
+        private void DrawInRow(List<MenuBlock> blocks)
+        {
+            if (blocks.Count == 0) return;
+            GUILayout.BeginHorizontal();
+            DrawBlocks(blocks);
+            GUILayout.EndHorizontal();
         }
 
         private void DrawBlocks(List<MenuBlock> blocks)
@@ -1288,7 +1298,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                     Color oldBack = GUI.backgroundColor;
                     GUI.enabled = oldEnabled && b.Enabled;
                     if (b.On) GUI.backgroundColor = new Color(1f, 0.9f, 0.3f);
-                    if (GUILayout.Button(b.Text, _button)) Queue(b.Action);
+                    if (GUILayout.Button(b.Text.Length > 0 ? b.Text : b.Note.Length > 0 ? b.Note : b.Icon, _button)) Queue(b.Action);
                     GUI.backgroundColor = oldBack;
                     GUI.enabled = oldEnabled;
                     break;
@@ -1399,6 +1409,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         /// <summary>Показать результат инструмента (сообщение, предупреждение, при необходимости - вопрос).</summary>
         public void ShowResult(ToolResult r)
         {
+            _shownStatus = null;   // такое же сообщение второй раз подряд тоже показать
             if (r == null) return;
             _status = r.Message + (r.Warning != null && !r.NeedsConfirmation ? " Красный: " + r.Warning : "");
             if (r.NeedsConfirmation && _commands != null)

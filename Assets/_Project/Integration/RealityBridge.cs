@@ -188,6 +188,7 @@ namespace XrInterior.Integration
                 if (_mode != null) _mode.ModeChanged -= OnModeChanged;
                 _mode = mode;
                 mode.ModeChanged += OnModeChanged;
+                preview.ModeSwitch = mr => { if (mode != null) mode.SetMode(mr ? AppMode.MR : AppMode.VR); };   // кнопки VR и MR в строке редактора
                 OnModeChanged(mode.CurrentMode);
             }
         }

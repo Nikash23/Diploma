@@ -1,7 +1,7 @@
 // Колонны и закреплённые предметы в меню: подгонка колонны, «Закрепить» / «Открепить», список колонн.
 // Правила - в StructureRules и EditorTools.Structure (сборка ProjectData, без Unity).
 //
-// Список колонн (вкладка «Ещё») нужен для MR: закреплённая колонна там не рисуется и лучом не выбирается, видна настоящая.
+// Список колонн («Настройки проекта») нужен для MR: закреплённая колонна там не рисуется и лучом не выбирается, видна настоящая.
 
 using System;
 using System.Collections.Generic;
@@ -60,7 +60,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private void AddColumnsSection(List<MenuBlock> m)
         {
             Project p = _projects.Current;
-            m.Add(MenuBlock.Label("Колонны из скана закреплены сразу. Если скан колонну не нашёл, поставьте её вручную, подгоните на вкладке «Правка» и закрепите."));
+            m.Add(MenuBlock.Label("Колонны из скана закреплены сразу. Если скан колонну не нашёл, поставьте её вручную, подгоните в «Свойствах» и закрепите."));
             m.Add(MenuBlock.Button("Поставить колонну", () => AddItem(StructureRules.ColumnCatalogId), p.Rooms.Count > 0));
             int n = 0;
             foreach (PlacedObject o in p.Objects)
@@ -73,7 +73,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 m.Add(MenuBlock.Label(n + ". " + (item != null ? item.Name : o.CatalogId)
                     + (ScanRoomBuilder.IsFromScan(o) ? " (из скана)" : "")));
                 m.Add(MenuBlock.Row(
-                    MenuBlock.Button("Выбрать", () => { _selection.Select(id); OpenTab(TabEdit); }),
+                    MenuBlock.Button("Выбрать", () => { _selection.Select(id); OpenTab(TabProps); }),
                     MenuBlock.Check("Закреплена", locked, () => SetObjectLocked(id, !locked))));
             }
         }

@@ -27,7 +27,7 @@ namespace XrInterior.EditorXR
             _width = width;
 
             bool hasText = Label != null && Label.text.Length > 0;
-            float taken = hasText ? IconSize + Gap : IconSize;
+            float taken = Icon == null ? 0f : hasText ? IconSize + Gap : IconSize;
             float room = Mathf.Max(10f, width - Padding * 2f - taken);
             float text = 0f;
             if (hasText)
@@ -42,7 +42,7 @@ namespace XrInterior.EditorXR
             }
 
             float start = Left ? Padding : (width - taken - text) * 0.5f;
-            Place(Icon, start, IconSize, IconSize);
+            if (Icon != null) Place(Icon, start, IconSize, IconSize);
             // Небольшой запас по ширине, чтобы последнее слово не перенеслось из-за округления.
             if (hasText) Place(Label.rectTransform, start + taken, text + 4f, ((RectTransform)transform).rect.height);
         }

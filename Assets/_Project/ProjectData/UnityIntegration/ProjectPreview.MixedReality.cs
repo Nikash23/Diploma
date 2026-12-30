@@ -6,7 +6,7 @@
 // (галочка showProposedInMr). Перекрытие мебели реальными предметами делает A (Environment Depth, FR-208).
 //
 // Включает режим A при переходе в MR: preview.MixedReality = true (и false при возврате в VR).
-// Без шлема режим включается галочкой на вкладке «Проект».
+// Пользователь переключает режим кнопками VR и MR в строке редактора (SwitchMode).
 
 using UnityEngine;
 
@@ -31,6 +31,20 @@ namespace XrInterior.ProjectData.UnityIntegration
                 Rebuild();
                 if (MixedRealityChanged != null) MixedRealityChanged(value);
             }
+        }
+
+        /// <summary>
+        /// Настоящее переключение VR/MR вместе с камерами шлема (true - MR). Подключает RealityBridge, если в сцене есть
+        /// ModeService (A). Без него кнопки VR и MR только прячут или показывают стены проекта: так режим проверяют без шлема.
+        /// </summary>
+        public System.Action<bool> ModeSwitch { get; set; }
+
+        private void SwitchMode(bool mr)
+        {
+            if (mr == mixedReality) return;
+            if (ModeSwitch != null) ModeSwitch(mr);
+            else MixedReality = mr;
+            _status = mr ? "MR: стены проекта скрыты, видна настоящая комната." : "VR: видны стены и пол проекта.";
         }
 
         /// <summary>Режим VR/MR сменился (true - MR). XR-мост по нему перестаёт или снова начинает ставить риг в комнату.</summary>
@@ -64,9 +78,8 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void AddMixedRealitySection(System.Collections.Generic.List<MenuBlock> m)
         {
-            m.Add(MenuBlock.Check("Режим MR: стены, пол, потолок и мебель из скана невидимы", mixedReality, () => MixedReality = !mixedReality));
             m.Add(MenuBlock.Check("В MR показывать новые (проектные) стены", showProposedInMr, () => { showProposedInMr = !showProposedInMr; Rebuild(); }));
-            m.Add(MenuBlock.Label("В шлеме режим включает A при переходе в MR. Невидимые стены по-прежнему мешают мебели и годятся для измерения, но не выбираются."));
+            m.Add(MenuBlock.Label("VR и MR переключаются в строке сверху. В MR стены проекта не видны, но по-прежнему мешают мебели и годятся для измерения."));
         }
     }
 }

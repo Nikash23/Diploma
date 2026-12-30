@@ -212,7 +212,11 @@ namespace XrInterior.ProjectData.UnityIntegration
         public readonly List<MenuBlock> Top = new List<MenuBlock>();
         public readonly List<MenuBlock> Body = new List<MenuBlock>();
         public readonly List<MenuBlock> Head = new List<MenuBlock>();     // кнопки экрана в шапке, рядом с названием
-        public readonly List<MenuBlock> Rail = new List<MenuBlock>();     // колонка разделов слева (иконка и подпись)
+        // Только редактор (Arc): отдельные панели вокруг пользователя, как в Figma.
+        public readonly List<MenuBlock> Modes = new List<MenuBlock>();    // VR и MR рядом с названием
+        public readonly List<MenuBlock> Tools = new List<MenuBlock>();    // инструменты слева (иконка и подпись)
+        public readonly List<MenuBlock> Sections = new List<MenuBlock>(); // разделы справа
+        public readonly List<MenuBlock> Strip = new List<MenuBlock>();    // полоска снизу: сообщение и действия с выбранным
         public readonly List<MenuBlock> Bottom = new List<MenuBlock>();   // действия внизу, всегда на виду
         public readonly List<MenuBlock> Dialog = new List<MenuBlock>();   // окно поверх панели; пока оно открыто, остальное не нажимается
 
@@ -223,12 +227,20 @@ namespace XrInterior.ProjectData.UnityIntegration
         /// <summary>Широкая панель (экраны проектов), а не узкая панель редактора.</summary>
         public bool Wide;
 
+        /// <summary>Редактор: строка сверху, инструменты слева, разделы справа, страница отдельным окном.</summary>
+        public bool Arc;
+        public string PageTitle = "";   // название открытой страницы; пусто - страница закрыта, комната на виду
+        public Action ClosePage;
+
         /// <summary>Открытая вкладка. Когда она меняется, панель прокручивает список к началу.</summary>
         public string Page { get; set; }
 
         public bool SameAs(MenuModel other)
         {
-            return other != null && Page == other.Page && Title == other.Title && Subtitle == other.Subtitle && MenuBlock.SameBlocks(Rail, other.Rail) && Wide == other.Wide
+            return other != null && Page == other.Page && Title == other.Title && Subtitle == other.Subtitle && Wide == other.Wide
+                && Arc == other.Arc && PageTitle == other.PageTitle
+                && MenuBlock.SameBlocks(Modes, other.Modes) && MenuBlock.SameBlocks(Tools, other.Tools)
+                && MenuBlock.SameBlocks(Sections, other.Sections) && MenuBlock.SameBlocks(Strip, other.Strip)
                 && MenuBlock.SameBlocks(Head, other.Head) && MenuBlock.SameBlocks(Bottom, other.Bottom) && MenuBlock.SameBlocks(Dialog, other.Dialog)
                 && MenuBlock.SameBlocks(Top, other.Top) && MenuBlock.SameBlocks(Body, other.Body);
         }

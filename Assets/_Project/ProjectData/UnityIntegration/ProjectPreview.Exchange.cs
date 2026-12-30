@@ -114,6 +114,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             // Открыт другой (или обновлённый) проект: история отмены и инструменты - заново, как при открытии с диска.
             AttachCommands();
+            _collect = false;
             _groupPicker.Clear();
             _measure.Clear();
             _framed = false;
