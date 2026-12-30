@@ -61,16 +61,6 @@ namespace XrInterior.ProjectData.UnityIntegration
             catch (System.Exception ex) { _status = "Не удалось сохранить: " + ex.Message; Debug.LogWarning(_status); }
         }
 
-        private static string SourceName(ProjectSource source)
-        {
-            switch (source)
-            {
-                case ProjectSource.Scan: return " · скан";
-                case ProjectSource.Bim: return " · BIM";
-                default: return "";
-            }
-        }
-
         /// <summary>Открыть проект по id (из меню проектов C или другого экрана). Текущий перед этим сохраняется.</summary>
         public void OpenProjectById(string id)
         {

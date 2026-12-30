@@ -21,7 +21,14 @@ namespace XrInterior.ProjectData.UnityIntegration
         Swatch,     // кнопка с цветом материала
         Check,      // переключатель с галочкой
         Stepper,    // подпись, кнопка «-», значение, кнопка «+»
-        Space       // небольшой отступ
+        Space,      // небольшой отступ
+        Card,       // карточка-кнопка: картинка (Picture) или иконка, название, пояснение (Note)
+        Empty,      // пустая ячейка строки, чтобы карточки не растягивались
+        Columns,    // колонки рядом: каждая ячейка - Stack, ширины по долям (Width)
+        Stack,      // блоки столбиком; On - на отдельной подложке
+        Field,      // поле ввода с текстом
+        Picture,    // картинка во всю ширину, высота Height
+        Steps       // шаги мастера: Cells - подписи, Value - номер текущего
     }
 
     /// <summary>Роль блока: от неё зависит цвет в VR-панели (сами цвета - в UiTheme).</summary>
@@ -45,6 +52,11 @@ namespace XrInterior.ProjectData.UnityIntegration
         public Action Action;            // нажатие (у Stepper - кнопка «-»)
         public Action Action2;           // только Stepper: кнопка «+»
         public List<MenuBlock> Cells;    // только Row
+        public string Note = "";         // Card: пояснение под названием
+        public string Badge = "";        // Card: короткая пометка справа внизу
+        public Texture Picture;          // Card и Picture: картинка
+        public float Width;              // Button: ширина в единицах панели (0 - поровну); Stack внутри Columns: доля
+        public float Height;             // Card, Picture: высота (0 - обычная)
         public MenuTone Tone = MenuTone.Normal;
         public string Icon = "";         // Button: имя иконки из Resources/ui/icons, пусто - без иконки
 
@@ -107,6 +119,50 @@ namespace XrInterior.ProjectData.UnityIntegration
             return new MenuBlock { Kind = MenuKind.Stepper, Text = title, Value = value, Action = minus, Action2 = plus };
         }
 
+        public static MenuBlock Card(string title, string note, bool on, Action action)
+        {
+            return new MenuBlock { Kind = MenuKind.Card, Text = title, Note = note, On = on, Action = action };
+        }
+
+        public static MenuBlock Empty()
+        {
+            return new MenuBlock { Kind = MenuKind.Empty };
+        }
+
+        public static MenuBlock Columns(params MenuBlock[] stacks)
+        {
+            return new MenuBlock { Kind = MenuKind.Columns, Cells = new List<MenuBlock>(stacks) };
+        }
+
+        public static MenuBlock Stack(float share, bool plate, List<MenuBlock> blocks)
+        {
+            return new MenuBlock { Kind = MenuKind.Stack, Width = share, On = plate, Cells = blocks };
+        }
+
+        public static MenuBlock Field(string text, bool active, string icon = "")
+        {
+            return new MenuBlock { Kind = MenuKind.Field, Text = text, On = active, Icon = icon };
+        }
+
+        public static MenuBlock Image(Texture picture, float height)
+        {
+            return new MenuBlock { Kind = MenuKind.Picture, Picture = picture, Height = height };
+        }
+
+        public static MenuBlock Steps(int current, params string[] names)
+        {
+            var steps = new MenuBlock { Kind = MenuKind.Steps, Value = current.ToString(), Cells = new List<MenuBlock>() };
+            foreach (string name in names) steps.Cells.Add(Label(name));
+            return steps;
+        }
+
+        /// <summary>Кнопка заданной ширины (в единицах панели).</summary>
+        public MenuBlock Wide(float width)
+        {
+            Width = width;
+            return this;
+        }
+
         public static MenuBlock Space()
         {
             return new MenuBlock { Kind = MenuKind.Space };
@@ -118,6 +174,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (other == null) return false;
             if (Kind != other.Kind || Text != other.Text || Value != other.Value) return false;
             if (Tone != other.Tone || Icon != other.Icon) return false;
+            if (Note != other.Note || Badge != other.Badge || Picture != other.Picture) return false;
+            if (Width != other.Width || Height != other.Height) return false;
             if (Tint != other.Tint || Enabled != other.Enabled || On != other.On) return false;
             if ((Action != null) != (other.Action != null) || (Action2 != null) != (other.Action2 != null)) return false;
             return SameBlocks(Cells, other.Cells);
@@ -139,13 +197,23 @@ namespace XrInterior.ProjectData.UnityIntegration
     {
         public readonly List<MenuBlock> Top = new List<MenuBlock>();
         public readonly List<MenuBlock> Body = new List<MenuBlock>();
+        public readonly List<MenuBlock> Head = new List<MenuBlock>();     // кнопки экрана в шапке, рядом с названием
+        public readonly List<MenuBlock> Bottom = new List<MenuBlock>();   // действия внизу, всегда на виду
+        public readonly List<MenuBlock> Dialog = new List<MenuBlock>();   // окно поверх панели; пока оно открыто, остальное не нажимается
+
+        /// <summary>Название экрана в шапке.</summary>
+        public string Title = "Меню";
+
+        /// <summary>Широкая панель (экраны проектов), а не узкая панель редактора.</summary>
+        public bool Wide;
 
         /// <summary>Открытая вкладка. Когда она меняется, панель прокручивает список к началу.</summary>
         public string Page { get; set; }
 
         public bool SameAs(MenuModel other)
         {
-            return other != null && Page == other.Page
+            return other != null && Page == other.Page && Title == other.Title && Wide == other.Wide
+                && MenuBlock.SameBlocks(Head, other.Head) && MenuBlock.SameBlocks(Bottom, other.Bottom) && MenuBlock.SameBlocks(Dialog, other.Dialog)
                 && MenuBlock.SameBlocks(Top, other.Top) && MenuBlock.SameBlocks(Body, other.Body);
         }
     }

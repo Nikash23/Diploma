@@ -31,6 +31,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public float lDepth = 8f;
         public float lCutWidth = 4f;
         public float lCutDepth = 3f;
+        public float roomHeight = 2.7f;
         public float corridorLength = 12f;
         public float corridorWidth = 2.5f;
 
@@ -1187,13 +1188,10 @@ namespace XrInterior.ProjectData.UnityIntegration
             List<MenuBlock> top = menu.Top;
             List<MenuBlock> body = menu.Body;
 
-            if (!ui.HasProject)
+            // Экраны проектов - отдельная широкая панель. Нет открытого проекта (например, его удалили) - показываем их же.
+            if (!ui.HasProject || _tab == TabProjects)
             {
-                // Нет открытого проекта (например, его удалили): только главный экран.
-                menu.Page = TabProjects;
-                top.Add(MenuBlock.Label("Проекты"));
-                top.Add(MenuBlock.Status("» " + _status).As(MenuTone.Message));
-                AddProjectsTab(body);
+                BuildProjectsScreen(menu, ui.HasProject);
                 return menu;
             }
 
@@ -1224,10 +1222,6 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             switch (_tab)
             {
-                case TabProjects:
-                    AddProjectsTab(body);
-                    break;
-
                 case TabAdd:
                     AddAddSection(body, ui);
                     break;
@@ -1495,11 +1489,6 @@ namespace XrInterior.ProjectData.UnityIntegration
         // Выбор шаблона и размеров новой комнаты (мастер «Новый проект» на вкладке «Проекты»).
         private void AddTemplateControls(List<MenuBlock> m)
         {
-            m.Add(MenuBlock.Row(
-                MenuBlock.Button("Прямоугольная", () => template = RoomTemplate.Rectangular, true, template == RoomTemplate.Rectangular),
-                MenuBlock.Button("Г-образная", () => template = RoomTemplate.LShaped, true, template == RoomTemplate.LShaped),
-                MenuBlock.Button("Коридор", () => template = RoomTemplate.Corridor, true, template == RoomTemplate.Corridor)));
-
             switch (template)
             {
                 case RoomTemplate.LShaped:
@@ -1531,7 +1520,11 @@ namespace XrInterior.ProjectData.UnityIntegration
             GUILayout.BeginArea(new Rect(8f, 8f, 440f, Screen.height / scale - 16f), GUI.skin.box);
 
             MenuModel menu = _menu;   // снимок: меняется только в Update, поэтому не «ломается» между Layout и Repaint
+            GUILayout.Label(menu.Title, _statusLabel);
+            DrawBlocks(menu.Head);
+            DrawBlocks(menu.Dialog);
             DrawBlocks(menu.Top);
+            DrawBlocks(menu.Bottom);
             GUILayout.Space(4f);
 
             _scroll = GUILayout.BeginScrollView(_scroll);
@@ -1630,6 +1623,19 @@ namespace XrInterior.ProjectData.UnityIntegration
 
                 case MenuKind.Space:
                     GUILayout.Space(4f);
+                    break;
+
+                case MenuKind.Card:
+                    if (GUILayout.Button((b.On ? "• " : "") + b.Text + (b.Note.Length > 0 ? "\n" + b.Note : ""), _button)) Queue(b.Action);
+                    break;
+
+                case MenuKind.Field:
+                    GUILayout.Label("[ " + b.Text + " ]", _label);
+                    break;
+
+                case MenuKind.Columns:
+                case MenuKind.Stack:
+                    if (b.Cells != null) DrawBlocks(b.Cells);
                     break;
             }
         }

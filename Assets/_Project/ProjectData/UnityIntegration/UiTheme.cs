@@ -28,6 +28,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         public static readonly Color DangerBack = Hex(0x442B36);
         public static readonly Color DangerText = Hex(0xFF8385);
         public static readonly Color Warning = Hex(0xFFCF77);
+        public static readonly Color PlanBack = Hex(0x1B2230);            // подложка под планом комнаты
+        public static readonly Color Shade = new Color(0.02f, 0.025f, 0.035f, 0.85f);   // затемнение под окном с вопросом
         public static readonly Color ToggleOff = Hex(0x4B586B);
 
         // ---------- скругления ----------

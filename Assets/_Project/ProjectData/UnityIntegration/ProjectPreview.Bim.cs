@@ -13,6 +13,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private List<BimModel> _bimModels;
         private int _bimIndex;
         private readonly Dictionary<string, string> _bimSummary = new Dictionary<string, string>();
+        private readonly Dictionary<string, Texture> _bimPlans = new Dictionary<string, Texture>();
 
         // Читается один раз: меню перерисовывается 10 раз в секунду.
         private List<BimModel> BimModels()
@@ -47,14 +48,20 @@ namespace XrInterior.ProjectData.UnityIntegration
             for (int i = 0; i < models.Count; i++)
             {
                 int index = i;
-                m.Add(MenuBlock.Button(models[i].Name, () => _bimIndex = index, true, models[i] == selected));
+                MenuBlock card = MenuBlock.Card(models[i].Name, "Готовая модель помещения", models[i] == selected, () => _bimIndex = index);
+                card.Icon = "building";
+                card.Height = 96f;
+                m.Add(card);
             }
 
             string summary;
             if (!_bimSummary.TryGetValue(selected.Id, out summary))
             {
-                summary = BimProjectBuilder.Build(selected, _catalog).Summary();
+                ScanBuildResult built = BimProjectBuilder.Build(selected, _catalog);
+                summary = built.Summary();
                 _bimSummary[selected.Id] = summary;
+                _bimPlans[selected.Id] = built.Room == null ? null
+                    : PlanPicture.Draw(new List<Room> { built.Room }, built.Walls, built.Openings, built.Objects, _catalog, 1200, 720);
             }
             m.Add(MenuBlock.Label(summary));
             m.Add(MenuBlock.Label("Мебель можно двигать, удалять и добавлять, как в любом проекте."));

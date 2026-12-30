@@ -67,6 +67,10 @@ namespace XrInterior.EditorXR
         public Vector2 panelSize = new Vector2(760f, 860f);
         [Tooltip("Размер одного пикселя панели в метрах")]
         public float pixelsToMeters = 0.0013f;
+        [Tooltip("Размер широкой панели (экраны проектов)")]
+        public Vector2 wideSize = new Vector2(1216f, 720f);
+        [Tooltip("Размер одного пикселя широкой панели в метрах")]
+        public float widePixelsToMeters = 0.001f;
 
         private Canvas _canvas;
         private RectTransform _root;
@@ -85,6 +89,11 @@ namespace XrInterior.EditorXR
         private bool _hidden;
         private string _builtPage;
         private Text _wristLabel;
+        private Text _title;
+        private RectTransform _headBox;
+        private RectTransform _bottomBox;
+        private RectTransform _dialog;       // затемнение поверх панели; null - окна нет
+        private bool _wide;
         private InputAction _summon;
         private InputAction _leftGrip;
         private int _pressed;
@@ -204,6 +213,18 @@ namespace XrInterior.EditorXR
             AddVertical(_topBox, 8f);
 
             BuildScrollArea();
+
+            _bottomBox = NewRect("Действия", _root);
+            AddVertical(_bottomBox, 8f);
+            _bottomBox.gameObject.SetActive(false);
+        }
+
+        private Vector2 CurrentSize { get { return _wide ? wideSize : panelSize; } }
+
+        private void ApplySize()
+        {
+            _root.sizeDelta = _collapsed ? new Vector2(CurrentSize.x, CollapsedHeight) : CurrentSize;
+            _root.localScale = Vector3.one * (_wide ? widePixelsToMeters : pixelsToMeters) * (_onWrist ? wristScale : 1f);
         }
 
         private void BuildHeaderBar()
@@ -222,10 +243,24 @@ namespace XrInterior.EditorXR
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
 
-            Text title = MakeText(bar, "Меню", 32, true, UiTheme.Text, TextAnchor.MiddleLeft);
-            LayoutElement titleSize = title.gameObject.AddComponent<LayoutElement>();
+            _title = MakeText(bar, "Меню", 32, true, UiTheme.Text, TextAnchor.MiddleLeft);
+            LayoutElement titleSize = _title.gameObject.AddComponent<LayoutElement>();
             titleSize.flexibleWidth = 1f;
             titleSize.minWidth = 70f;
+            _title.resizeTextForBestFit = true;   // длинное название экрана уменьшается
+            _title.resizeTextMinSize = 20;
+            _title.resizeTextMaxSize = 32;
+            _title.verticalOverflow = VerticalWrapMode.Truncate;
+
+            // Кнопки, которые добавляет сам экран (например, «К редактору»).
+            _headBox = NewRect("Кнопки экрана", bar);
+            HorizontalLayoutGroup head = _headBox.gameObject.AddComponent<HorizontalLayoutGroup>();
+            head.spacing = 8f;
+            head.childControlWidth = true;
+            head.childControlHeight = true;
+            head.childForceExpandWidth = false;
+            head.childForceExpandHeight = false;
+            _headBox.gameObject.SetActive(false);
 
             MakeButton(bar, "", UiTheme.Surface, UiTheme.Text, () => ScrollBy(-320f), true, 64f, 64f, false, "up", "Вверх");
             MakeButton(bar, "", UiTheme.Surface, UiTheme.Text, () => ScrollBy(320f), true, 64f, 64f, false, "down", "Вниз");
@@ -286,7 +321,9 @@ namespace XrInterior.EditorXR
             _collapsed = !_collapsed;
             _topBox.gameObject.SetActive(!_collapsed);
             _scrollRoot.SetActive(!_collapsed);
-            _root.sizeDelta = _collapsed ? new Vector2(panelSize.x, CollapsedHeight) : panelSize;
+            _bottomBox.gameObject.SetActive(!_collapsed && _bottomBox.childCount > 0);
+            if (_dialog != null) _dialog.gameObject.SetActive(!_collapsed);
+            ApplySize();
             if (_collapseLabel != null) _collapseLabel.text = _collapsed ? "Развернуть" : "Свернуть";
         }
 
@@ -360,6 +397,7 @@ namespace XrInterior.EditorXR
             foreach (XrMenuButtonProbe p in _probes)
             {
                 if (!p.isActiveAndEnabled || !p.transform.IsChildOf(_root)) continue;   // скрыта или уже удалена
+                if (_dialog != null && _dialog.gameObject.activeSelf && !p.transform.IsChildOf(_dialog)) continue;   // открыто окно: нажимается только оно
                 if (p.transform.IsChildOf(_content) && !inViewport) continue;            // кнопка списка вне окна прокрутки
                 if (RectTransformUtility.RectangleContainsScreenPoint((RectTransform)p.transform, screen, cam)) return p;
             }
@@ -407,10 +445,21 @@ namespace XrInterior.EditorXR
             _pressed = 0;
             MenuModel menu = preview.Menu;
 
+            _wide = menu.Wide;
+            ApplySize();
+            _title.text = menu.Title;
+
+            Clear(_headBox);
             Clear(_topBox);
             Clear(_content);
+            Clear(_bottomBox);
+            BuildBlocks(_headBox, menu.Head);
             BuildBlocks(_topBox, menu.Top);
             BuildBlocks(_content, menu.Body);
+            BuildBlocks(_bottomBox, menu.Bottom);
+            _headBox.gameObject.SetActive(menu.Head.Count > 0);
+            _bottomBox.gameObject.SetActive(!_collapsed && menu.Bottom.Count > 0);
+            BuildDialog(menu.Dialog);
             LayoutRebuilder.ForceRebuildLayoutImmediate(_root);
             if (menu.Page != _builtPage)
             {
@@ -467,7 +516,8 @@ namespace XrInterior.EditorXR
                     layout.spacing = 8f;
                     layout.childControlWidth = true;
                     layout.childControlHeight = true;
-                    layout.childForceExpandWidth = true;
+                    layout.childAlignment = TextAnchor.MiddleLeft;
+                    layout.childForceExpandWidth = !HasFixedWidth(b.Cells);   // кнопки заданной ширины не растягиваем
                     layout.childForceExpandHeight = false;
                     if (b.Cells != null) BuildBlocks(row, b.Cells);
                     break;
@@ -527,6 +577,62 @@ namespace XrInterior.EditorXR
                     break;
                 }
 
+                case MenuKind.Card:
+                    BuildCard(parent, b);
+                    break;
+
+                case MenuKind.Empty:
+                    Share(NewRect("Пусто", parent), 1f);
+                    break;
+
+                case MenuKind.Columns:
+                {
+                    RectTransform row = NewRect("Колонки", parent);
+                    HorizontalLayoutGroup layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+                    layout.spacing = 24f;
+                    layout.childAlignment = TextAnchor.UpperLeft;
+                    layout.childControlWidth = true;
+                    layout.childControlHeight = true;
+                    layout.childForceExpandWidth = false;
+                    layout.childForceExpandHeight = false;
+                    if (b.Cells != null) BuildBlocks(row, b.Cells);
+                    break;
+                }
+
+                case MenuKind.Stack:
+                {
+                    RectTransform stack = NewRect("Колонка", parent);
+                    AddVertical(stack, 8f);
+                    Share(stack, b.Width);
+                    if (b.On)
+                    {
+                        Image plate = stack.gameObject.AddComponent<Image>();
+                        Skin(plate, UiTheme.SurfaceLow, UiTheme.RadiusButton);
+                        plate.raycastTarget = false;
+                        stack.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(16, 16, 16, 16);
+                    }
+                    if (b.Cells != null) BuildBlocks(stack, b.Cells);
+                    break;
+                }
+
+                case MenuKind.Field:
+                    BuildField(parent, b);
+                    break;
+
+                case MenuKind.Picture:
+                {
+                    RectTransform box = NewRect("Картинка", parent);
+                    LayoutElement boxSize = box.gameObject.AddComponent<LayoutElement>();
+                    boxSize.minHeight = b.Height;
+                    boxSize.preferredHeight = b.Height;
+                    AddPicture(box, b.Picture);
+                    break;
+                }
+
+                case MenuKind.Steps:
+                    BuildSteps(parent, b);
+                    break;
+
                 case MenuKind.Space:
                 {
                     RectTransform gap = NewRect("Отступ", parent);
@@ -558,6 +664,242 @@ namespace XrInterior.EditorXR
             MakeText(parent, b.Text, warning ? 24 : 26, true, warning ? UiTheme.Warning : UiTheme.Text, TextAnchor.UpperLeft);
         }
 
+        private static bool HasFixedWidth(List<MenuBlock> cells)
+        {
+            if (cells != null)
+                foreach (MenuBlock c in cells) if (c.Kind == MenuKind.Button && c.Width > 0f) return true;
+            return false;
+        }
+
+        // Ширина по доле, а не по содержимому.
+        private static void Share(RectTransform rect, float share)
+        {
+            LayoutElement size = rect.gameObject.AddComponent<LayoutElement>();
+            size.minWidth = 0f;
+            size.preferredWidth = 0f;
+            size.flexibleWidth = share;
+        }
+
+        // Картинка целиком внутри рамки, с сохранением пропорций.
+        private static void AddPicture(RectTransform box, Texture picture)
+        {
+            if (picture == null) return;
+            RectTransform rect = NewRect("План", box);
+            Stretch(rect);
+            RawImage image = rect.gameObject.AddComponent<RawImage>();
+            image.texture = picture;
+            image.raycastTarget = false;
+            AspectRatioFitter fit = rect.gameObject.AddComponent<AspectRatioFitter>();
+            fit.aspectRatio = (float)picture.width / picture.height;
+            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+        }
+
+        private static Image AddIcon(RectTransform parent, string icon, Color color, float size)
+        {
+            Sprite sprite = UiTheme.Icon(icon);
+            if (sprite == null) return null;
+            RectTransform rect = NewRect("Иконка", parent);
+            rect.sizeDelta = new Vector2(size, size);
+            Image image = rect.gameObject.AddComponent<Image>();
+            image.sprite = sprite;
+            image.color = color;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        // Полоса внутри карточки: от левого до правого края, top - отступ сверху.
+        private static void Band(RectTransform rect, float top, float height, float left, float right)
+        {
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(1f, 1f);
+            rect.pivot = new Vector2(0.5f, 1f);
+            rect.offsetMin = new Vector2(left, -top - height);
+            rect.offsetMax = new Vector2(-right, -top);
+        }
+
+        // Карточка: сверху план или иконка, ниже название и пояснение. Вся карточка - одна кнопка.
+        private void BuildCard(RectTransform parent, MenuBlock b)
+        {
+            float height = b.Height > 0f ? b.Height : 200f;
+            Button button = MakeButton(parent, "", UiTheme.Surface, UiTheme.Text, Click(b.Action), true, height, -1f, false, null, b.Text);
+            var card = (RectTransform)button.transform;
+            const float pad = 16f;
+            bool low = height < 120f;     // низкая карточка: иконка слева, текст справа
+            bool plan = b.Picture != null || b.Badge.Length > 0;
+            float textTop, textLeft = pad;
+
+            if (plan)
+            {
+                float text = b.Note.Length > 0 ? 72f : 40f;
+                float pictureHeight = height - pad * 2f - text;
+                RectTransform plate = NewRect("Подложка плана", card);
+                Band(plate, pad, pictureHeight, pad, pad);
+                Image back = plate.gameObject.AddComponent<Image>();
+                Skin(back, UiTheme.PlanBack, UiTheme.RadiusSmall);
+                back.raycastTarget = false;
+                AddPicture(plate, b.Picture);
+                textTop = pad + pictureHeight + 8f;
+            }
+            else
+            {
+                RectTransform tile = NewRect("Плитка иконки", card);
+                tile.anchorMin = tile.anchorMax = tile.pivot = new Vector2(0f, 1f);
+                tile.sizeDelta = new Vector2(64f, 64f);
+                tile.anchoredPosition = new Vector2(pad, -pad);
+                Image back = tile.gameObject.AddComponent<Image>();
+                Skin(back, UiTheme.Selected, UiTheme.RadiusButton);
+                back.raycastTarget = false;
+                AddIcon(tile, b.Icon, UiTheme.AccentText, 40f);
+                textTop = low ? pad : pad + 64f + 16f;
+                if (low) textLeft = pad + 64f + 16f;
+            }
+
+            Text title = MakeText(card, b.Text, 24, true, UiTheme.Text, TextAnchor.MiddleLeft);
+            title.horizontalOverflow = HorizontalWrapMode.Wrap;
+            title.verticalOverflow = VerticalWrapMode.Truncate;   // длинное название обрезается по одной строке
+            Band(title.rectTransform, textTop, 32f, textLeft, pad);
+
+            if (b.Note.Length > 0)
+            {
+                Text note = MakeText(card, b.Note, 20, false, UiTheme.TextDim, TextAnchor.UpperLeft);
+                Band(note.rectTransform, textTop + 36f, Mathf.Max(28f, height - textTop - 36f - 8f), textLeft, b.Badge.Length > 0 ? 130f : pad);
+            }
+
+            if (b.Badge.Length > 0)
+            {
+                Text badge = MakeText(card, b.Badge, 20, false, UiTheme.TextDim, TextAnchor.UpperRight);
+                Band(badge.rectTransform, textTop + 36f, 28f, textLeft, pad);
+                Image icon = AddIcon(card, b.Icon, UiTheme.TextDim, 24f);
+                if (icon != null)
+                {
+                    icon.rectTransform.anchorMin = icon.rectTransform.anchorMax = icon.rectTransform.pivot = Vector2.one;
+                    icon.rectTransform.anchoredPosition = new Vector2(-pad - badge.preferredWidth - 8f, -textTop - 36f);
+                }
+            }
+
+            if (!b.On) return;
+            AddOutline(button, UiTheme.Accent, 3);
+            RectTransform mark = NewRect("Отметка", card);
+            mark.anchorMin = mark.anchorMax = mark.pivot = Vector2.one;
+            mark.sizeDelta = new Vector2(34f, 34f);
+            mark.anchoredPosition = new Vector2(-22f, -22f);
+            Image markBack = mark.gameObject.AddComponent<Image>();
+            Skin(markBack, UiTheme.Accent, 16);
+            markBack.raycastTarget = false;
+            AddIcon(mark, "check", UiTheme.OnAccent, 24f);
+        }
+
+        private void BuildField(RectTransform parent, MenuBlock b)
+        {
+            RectTransform field = NewRect("Поле", parent);
+            Image back = field.gameObject.AddComponent<Image>();
+            Skin(back, UiTheme.Surface, UiTheme.RadiusButton);
+            back.raycastTarget = false;
+            LayoutElement size = field.gameObject.AddComponent<LayoutElement>();
+            size.minHeight = 68f;
+            size.preferredHeight = 68f;
+
+            Image icon = AddIcon(field, b.Icon, UiTheme.TextDim, 32f);
+            if (icon != null)
+            {
+                icon.rectTransform.anchorMin = icon.rectTransform.anchorMax = icon.rectTransform.pivot = new Vector2(0f, 0.5f);
+                icon.rectTransform.anchoredPosition = new Vector2(20f, 0f);
+            }
+            Text text = MakeText(field, b.Text, 26, false, UiTheme.Text, TextAnchor.MiddleLeft);
+            Stretch(text.rectTransform);
+            text.rectTransform.offsetMin = new Vector2(icon != null ? 64f : 20f, 4f);
+            text.rectTransform.offsetMax = new Vector2(-20f, -4f);
+            text.resizeTextForBestFit = true;   // длинное название уменьшается, а не вылезает
+            text.resizeTextMinSize = 14;
+            text.resizeTextMaxSize = 26;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+
+            if (!b.On) return;
+            RectTransform frame = NewRect("Рамка", field);
+            Stretch(frame);
+            Image line = frame.gameObject.AddComponent<Image>();
+            line.sprite = UiTheme.Outline(UiTheme.RadiusButton, 3);
+            line.type = Image.Type.Sliced;
+            line.color = UiTheme.Accent;
+            line.raycastTarget = false;
+        }
+
+        // Шаги мастера: пройденный - галочка, текущий - синий кружок с номером.
+        private void BuildSteps(RectTransform parent, MenuBlock b)
+        {
+            int current;
+            int.TryParse(b.Value, out current);
+            RectTransform row = NewRow(parent, TextAnchor.MiddleLeft, 12f);
+            for (int i = 0; i < b.Cells.Count; i++)
+            {
+                int number = i + 1;
+                bool now = number == current;
+                RectTransform dot = NewRect("Шаг", row);
+                Image back = dot.gameObject.AddComponent<Image>();
+                Skin(back, now ? UiTheme.Accent : UiTheme.Surface, 19);
+                back.raycastTarget = false;
+                LayoutElement dotSize = dot.gameObject.AddComponent<LayoutElement>();
+                dotSize.minWidth = dotSize.preferredWidth = 40f;
+                dotSize.minHeight = dotSize.preferredHeight = 40f;
+                if (number < current) AddIcon(dot, "check", UiTheme.AccentText, 26f);
+                else
+                {
+                    Text digit = MakeText(dot, number.ToString(), 20, true, now ? UiTheme.OnAccent : UiTheme.TextDim, TextAnchor.MiddleCenter);
+                    Stretch(digit.rectTransform);
+                }
+                MakeText(row, b.Cells[i].Text, 22, now, now ? UiTheme.Text : UiTheme.TextDim, TextAnchor.MiddleLeft);
+                if (i == b.Cells.Count - 1) continue;
+
+                RectTransform line = NewRect("Линия", row);
+                Image lineImage = line.gameObject.AddComponent<Image>();
+                lineImage.color = UiTheme.Line;
+                lineImage.raycastTarget = false;
+                LayoutElement lineSize = line.gameObject.AddComponent<LayoutElement>();
+                lineSize.minWidth = lineSize.preferredWidth = 80f;
+                lineSize.minHeight = lineSize.preferredHeight = 2f;
+            }
+        }
+
+        // Окно с вопросом поверх панели. Затемнение ловит лучи, поэтому кнопки под ним не нажимаются.
+        private void BuildDialog(List<MenuBlock> blocks)
+        {
+            if (_dialog != null)
+            {
+                _dialog.SetParent(null, false);
+                Destroy(_dialog.gameObject);
+                _dialog = null;
+            }
+            if (blocks.Count == 0) return;
+
+            _dialog = NewRect("Окно", _root);
+            _dialog.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            Stretch(_dialog);
+            Image shade = _dialog.gameObject.AddComponent<Image>();
+            Skin(shade, UiTheme.Shade, UiTheme.RadiusPanel);
+
+            RectTransform card = NewRect("Карточка окна", _dialog);
+            card.anchorMin = card.anchorMax = card.pivot = new Vector2(0.5f, 0.5f);
+            card.sizeDelta = new Vector2(640f, 0f);
+            AddVertical(card, 12f);
+            card.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(32, 32, 28, 28);
+            card.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            Image back = card.gameObject.AddComponent<Image>();
+            Skin(back, UiTheme.PanelSolid, UiTheme.RadiusPanel);
+            BuildBlocks(card, blocks);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(card);
+
+            // Тонкая рамка, чтобы окно не сливалось с панелью.
+            RectTransform frame = NewRect("Рамка", card);
+            frame.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+            Stretch(frame);
+            Image line = frame.gameObject.AddComponent<Image>();
+            line.sprite = UiTheme.Outline(UiTheme.RadiusPanel, 2);
+            line.type = Image.Type.Sliced;
+            line.color = UiTheme.Line;
+            line.raycastTarget = false;
+            if (_collapsed) _dialog.gameObject.SetActive(false);
+        }
+
         private void BuildButton(RectTransform parent, MenuBlock b)
         {
             Color back = UiTheme.Surface;
@@ -567,7 +909,8 @@ namespace XrInterior.EditorXR
             else if (b.Tone == MenuTone.Primary) { back = UiTheme.Accent; ink = UiTheme.OnAccent; }
             else if (b.Tone == MenuTone.Danger) { back = UiTheme.DangerBack; ink = UiTheme.DangerText; }
 
-            Button button = MakeButton(parent, b.Text, back, ink, b.Enabled ? Click(b.Action) : null, b.Enabled, 64f, -1f, false, b.Icon);
+            Button button = MakeButton(parent, b.Text, back, ink, b.Enabled ? Click(b.Action) : null, b.Enabled, 64f,
+                b.Width > 0f ? b.Width : -1f, false, b.Icon, b.Text.Length > 0 ? null : b.Icon);
             if (b.On) AddOutline(button, UiTheme.Accent, 3);
         }
 
@@ -711,7 +1054,12 @@ namespace XrInterior.EditorXR
                 size.minWidth = width;
                 size.preferredWidth = width;
             }
-            else size.flexibleWidth = 1f;
+            else
+            {
+                size.minWidth = 0f;
+                size.preferredWidth = 0f;
+                size.flexibleWidth = 1f;
+            }
 
             Sprite picture = UiTheme.Icon(icon);
             Text label = null;
@@ -864,7 +1212,7 @@ namespace XrInterior.EditorXR
                 return;
             }
             _onWrist = on;
-            _root.localScale = Vector3.one * pixelsToMeters * (on ? wristScale : 1f);
+            ApplySize();
             if (_wristLabel != null) _wristLabel.text = on ? "В воздух" : "На руку";
             if (!on) BringToUser();
         }
@@ -874,7 +1222,7 @@ namespace XrInterior.EditorXR
         {
             Transform hand = FindLeftHand();
             if (hand == null) { SetWrist(false); return; }
-            float height = (_collapsed ? CollapsedHeight : panelSize.y) * pixelsToMeters * wristScale;
+            float height = _root.sizeDelta.y * _root.localScale.y;
             Vector3 position = hand.position + Vector3.up * (wristLift + height);   // pivot панели - верхний край
             Vector3 look = position - eyes.position;
             look.y = 0f;
