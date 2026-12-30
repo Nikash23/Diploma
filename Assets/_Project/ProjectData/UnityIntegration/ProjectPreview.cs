@@ -145,7 +145,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public bool strictReality = false;
 
         /// <summary>Версия редактора B: видна в шапке меню, чтобы в шлеме было понятно, какая сборка стоит.</summary>
-        public const string EditorVersion = "B v9 от 26.12";
+        public const string EditorVersion = "B v10 от 30.12";
 
         private IRealityCollisionChecker _externalReality;
 
@@ -452,9 +452,6 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             var rooms = new Dictionary<string, Room>();
             foreach (Room r in p.Rooms) rooms[r.Id] = r;
-            var walls = new Dictionary<string, Wall>();
-            foreach (Wall w in p.Walls) walls[w.Id] = w;
-
             float minX = float.MaxValue, maxX = float.MinValue, minZ = float.MaxValue, maxZ = float.MinValue;
 
             foreach (Room r in p.Rooms)
@@ -471,9 +468,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             }
             if (showArchitecture)
             {
-                foreach (Wall w in p.Walls) DrawWall(w, BaseY(w, rooms));
-                foreach (Opening o in p.Openings)
-                    if (!GhostInMr(o.State)) DrawOpening(o, walls, rooms);
+                foreach (Wall w in p.Walls) DrawWall(w, BaseY(w, rooms), w.RoomId != null && rooms.ContainsKey(w.RoomId) ? rooms[w.RoomId] : null);
             }
             foreach (PlacedObject o in p.Objects)
                 if (LayerVisible(o.Layer ?? LayerIds.Furniture)) DrawObject(o);
@@ -549,7 +544,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         // Стена: корень стоит в середине стены на уровне 0 и повёрнут вдоль неё (к нему крепится хват в VR),
         // форма с коллайдером и жёлтый маркер выбора лежат внутри.
-        private void DrawWall(Wall w, float baseY)
+        private void DrawWall(Wall w, float baseY, Room room)
         {
             Vector3 a = new Vector3(w.A.X, 0f, w.A.Z);
             Vector3 b = new Vector3(w.B.X, 0f, w.B.Z);
@@ -573,7 +568,16 @@ namespace XrInterior.ProjectData.UnityIntegration
             body.transform.localPosition = new Vector3(0f, baseY + w.Height / 2f, 0f);
             body.transform.localScale = new Vector3(len + w.Thickness, w.Height, w.Thickness);
             // Текстура повторяется раз в метр (у куба UV на всю грань, поэтому повтор = размер стены).
-            ContentLibrary.Apply(body.GetComponent<Renderer>(), wallMaterial, color, new Vector2(len + w.Thickness, w.Height));
+            List<Opening> openings = WallRules.OpeningsOf(_projects.Current, w.Id);
+            if (openings.Count == 0)
+                ContentLibrary.Apply(body.GetComponent<Renderer>(), wallMaterial, color, new Vector2(len + w.Thickness, w.Height));
+            else
+            {
+                // В стене настоящие отверстия под окна и двери: рисуются куски вокруг них, а «Форма» остаётся невидимой,
+                // её коллайдер по-прежнему ловит луч на всю стену, вместе с окнами.
+                body.GetComponent<Renderer>().enabled = false;
+                foreach (WallPiece part in WallPieces.Build(w, openings)) DrawWallPiece(root.transform, w, part, len, baseY, wallMaterial, color);
+            }
 
             // Стена не твёрдая: игрок проходит сквозь неё, как и раньше. Коллайдер-триггер нужен только лучу выбора.
             body.GetComponent<Collider>().isTrigger = true;
@@ -592,26 +596,25 @@ namespace XrInterior.ProjectData.UnityIntegration
             _markers[w.Id] = marks;
 
             if (GhostInMr(w.State)) Ghost(root);   // MR: видна настоящая стена, наша только мешала бы
+
+            // Двери и окна лежат внутри стены и едут вместе с ней. Рисуются после Ghost: у них своё состояние.
+            int inside = OpeningLook.InsideOf(w, room);
+            foreach (Opening o in openings)
+                if (!GhostInMr(o.State))
+                    OpeningLook.Build(root.transform, o, new Vector3(o.Offset + o.Width / 2f - len / 2f, baseY + o.SillHeight, 0f), w.Thickness, inside);
+
             if (WallViewBuilt != null) WallViewBuilt(root, w);
         }
 
-        private void DrawOpening(Opening o, Dictionary<string, Wall> walls, Dictionary<string, Room> rooms)
+        private static void DrawWallPiece(Transform root, Wall w, WallPiece part, float len, float baseY, string material, Color color)
         {
-            Wall w;
-            if (o.WallId == null || !walls.TryGetValue(o.WallId, out w)) return;
-
-            Vector3 a = new Vector3(w.A.X, 0f, w.A.Z);
-            Vector3 b = new Vector3(w.B.X, 0f, w.B.Z);
-            Vector3 d = b - a;
-            if (d.magnitude < 0.001f) return;
-            Vector3 dir = d.normalized;
-
-            float yaw = Mathf.Atan2(-d.z, d.x) * Mathf.Rad2Deg;
-            Vector3 pos = a + dir * (o.Offset + o.Width / 2f);
-            pos.y = BaseY(w, rooms) + o.SillHeight + o.Height / 2f;
-            Color color = o.Type == OpeningType.Door ? new Color(0.45f, 0.30f, 0.15f) : new Color(0.5f, 0.8f, 1f);
-            Box((o.Type == OpeningType.Door ? "Дверь " : "Окно ") + o.Id, pos,
-                new Vector3(o.Width, o.Height, w.Thickness + 0.04f), Quaternion.Euler(0f, yaw, 0f), color);
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = "Кусок стены";
+            DestroyImmediate(go.GetComponent<Collider>());   // луч ловит «Форма»
+            go.transform.SetParent(root, false);
+            go.transform.localPosition = new Vector3((part.From + part.To) / 2f - len / 2f, baseY + (part.Bottom + part.Top) / 2f, 0f);
+            go.transform.localScale = new Vector3(part.Width, part.Height, w.Thickness);
+            ContentLibrary.Apply(go.GetComponent<Renderer>(), material, color, new Vector2(part.Width, part.Height));
         }
 
         private void DrawObject(PlacedObject o)

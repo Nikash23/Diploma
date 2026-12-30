@@ -26,10 +26,8 @@ namespace XrInterior.Mobile
             public float Nx, Nz;
         }
 
-        private static readonly Color GlassColor = new Color(0.55f, 0.80f, 1f, 0.25f);
         private static readonly Color SkyColor = new Color(0.80f, 0.89f, 0.97f, 1f);
         private static readonly Color SelectColor = new Color(0.24f, 0.86f, 0.59f, 0.35f);
-        private static readonly Color DoorColor = new Color(0.45f, 0.30f, 0.15f);
 
         private readonly ICatalogService _catalog;
         private readonly List<CutWall> _cutWalls = new List<CutWall>();
@@ -133,14 +131,14 @@ namespace XrInterior.Mobile
                     new Vector3(p.Width, p.Height, w.Thickness));
                 ContentLibrary.Apply(piece.GetComponent<Renderer>(), material, color, new Vector2(p.Width, p.Height));
             }
+            int inside = OpeningLook.InsideOf(w, room);
             foreach (Opening o in openings)
             {
-                bool door = o.Type == OpeningType.Door;
-                GameObject leaf = Box(root.transform, new Vector3(o.Offset + o.Width / 2f, o.SillHeight + o.Height / 2f, 0f),
-                    new Vector3(o.Width, o.Height, door ? 0.05f : 0.02f));
-                leaf.name = door ? "Дверь" : "Окно";
-                if (door) ContentLibrary.Paint(leaf.GetComponent<Renderer>(), DoorColor);
-                else Paint(leaf, _sky ? SkyColor : GlassColor);
+                GameObject view = OpeningLook.Build(root.transform, o, new Vector3(o.Offset + o.Width / 2f, o.SillHeight, 0f),
+                    w.Thickness, inside, _sky ? Transparent(SkyColor) : null);
+                var box = view.AddComponent<BoxCollider>();   // сквозь окно предметы касанием не выбираются
+                box.center = new Vector3(0f, o.Height / 2f, 0f);
+                box.size = new Vector3(o.Width, o.Height, 0.05f);
             }
 
             float nx, nz;
@@ -265,17 +263,20 @@ namespace XrInterior.Mobile
         }
 
         // Полупрозрачный цвет: свой шейдер из Resources, он всегда попадает в сборку.
-        public void Paint(GameObject go, Color color)
+        private Material Transparent(Color color)
         {
             Material m;
-            if (!_transparent.TryGetValue(color, out m))
-            {
-                m = ProjectPreview.MakeShellMaterial("Прозрачный");
-                m.color = color;
-                _transparent[color] = m;
-            }
+            if (_transparent.TryGetValue(color, out m) && m != null) return m;
+            m = ProjectPreview.MakeShellMaterial("Прозрачный");
+            m.color = color;
+            _transparent[color] = m;
+            return m;
+        }
+
+        public void Paint(GameObject go, Color color)
+        {
             var renderer = go.GetComponent<Renderer>();
-            renderer.sharedMaterial = m;
+            renderer.sharedMaterial = Transparent(color);
             renderer.shadowCastingMode = ShadowCastingMode.Off;
         }
     }
