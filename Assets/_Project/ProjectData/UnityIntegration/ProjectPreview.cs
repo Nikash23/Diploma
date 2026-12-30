@@ -1170,10 +1170,10 @@ namespace XrInterior.ProjectData.UnityIntegration
             _tab = tab;
         }
 
-        private MenuBlock TabButton(string tab, string title)
+        private MenuBlock TabButton(string tab, string title, string icon)
         {
             string t = tab;
-            return MenuBlock.Button(title, () => OpenTab(t), true, _tab == tab);
+            return MenuBlock.Button(title, () => OpenTab(t), true, _tab == tab).WithIcon(icon);
         }
 
         private static MenuBlock Title(string text)
@@ -1192,7 +1192,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 // Нет открытого проекта (например, его удалили): только главный экран.
                 menu.Page = TabProjects;
                 top.Add(MenuBlock.Label("Проекты"));
-                top.Add(MenuBlock.Status("» " + _status));
+                top.Add(MenuBlock.Status("» " + _status).As(MenuTone.Message));
                 AddProjectsTab(body);
                 return menu;
             }
@@ -1202,12 +1202,12 @@ namespace XrInterior.ProjectData.UnityIntegration
             top.Add(MenuBlock.Label(ui.Title + variant + SaveMark() + "   (стен " + ui.Walls + ", предметов " + ui.Objects + ")"));
             top.Add(MenuBlock.Label(EditorVersion + (mixedReality ? " · MR" : " · VR")
                 + (_tools != null && _tools.BlockOnReality ? " · ЗАПРЕТ реальности ВКЛ" : " · реальность: только красным")));
-            top.Add(MenuBlock.Status("» " + _status));
+            top.Add(MenuBlock.Status("» " + _status).As(MenuTone.Message));
             if (mixedReality && RoomBinding != null && !RoomBinding.Bound)
-                top.Add(MenuBlock.Status("Привязка к комнате: " + RoomBinding.Status));
+                top.Add(MenuBlock.Status("Привязка к комнате: " + RoomBinding.Status).As(MenuTone.Warning));
             if (ConfirmPending)
             {
-                top.Add(MenuBlock.Status("Внимание: " + _confirmText));
+                top.Add(MenuBlock.Status("Внимание: " + _confirmText).As(MenuTone.Warning));
                 top.Add(MenuBlock.Row(
                     MenuBlock.Button("Оставить здесь", KeepHere),
                     MenuBlock.Button("Вернуть", PutBack)));
@@ -1217,10 +1217,10 @@ namespace XrInterior.ProjectData.UnityIntegration
             top.Add(MenuBlock.ColorLine(ui.SelectionColor, "Выбрано: " + ui.SelectionLabel
                 + (ui.Kind != SelectionKind.None ? " - " + ui.SelectionMaterialText : ""), () => OpenTab(TabEdit)));
             top.Add(MenuBlock.Row(
-                MenuBlock.Button("Отменить", UndoAction, ui.CanUndo),
-                MenuBlock.Button("Повторить", RedoAction, ui.CanRedo)));
-            top.Add(MenuBlock.Row(TabButton(TabProjects, "Проекты"), TabButton(TabEdit, "Правка"), TabButton(TabAdd, "Добавить"), TabButton(TabLayers, "Слои")));
-            top.Add(MenuBlock.Row(TabButton(TabMeasure, "Измерить"), TabButton(TabVariants, "Варианты"), TabButton(TabProject, "Ещё")));
+                MenuBlock.Button("Отменить", UndoAction, ui.CanUndo).WithIcon("undo"),
+                MenuBlock.Button("Повторить", RedoAction, ui.CanRedo).WithIcon("redo")));
+            top.Add(MenuBlock.Row(TabButton(TabProjects, "Проекты", "open"), TabButton(TabEdit, "Правка", "select"), TabButton(TabAdd, "Добавить", "catalog"), TabButton(TabLayers, "Слои", "layers")));
+            top.Add(MenuBlock.Row(TabButton(TabMeasure, "Измерить", "measure"), TabButton(TabVariants, "Варианты", "variants"), TabButton(TabProject, "Ещё", "settings")));
 
             switch (_tab)
             {
@@ -1246,7 +1246,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
                 case TabProject:
                     body.Add(Title("Сохранение"));
-                    body.Add(MenuBlock.Button("Сохранить и открыть заново", ReopenFromDisk));
+                    body.Add(MenuBlock.Button("Сохранить и открыть заново", ReopenFromDisk).WithIcon("save"));
                     if (ui.CanUndo) body.Add(MenuBlock.Label("Последнее действие: " + ui.UndoName + ". Действий в истории: " + ui.UndoCount + "."));
 
                     body.Add(MenuBlock.Space());
@@ -1364,14 +1364,14 @@ namespace XrInterior.ProjectData.UnityIntegration
                 if (ui.Kind == SelectionKind.Object)
                 {
                     m.Add(MenuBlock.Row(
-                        MenuBlock.Button("Дублировать", DuplicateSelected),
-                        MenuBlock.Button("Удалить", DeleteSelected)));
+                        MenuBlock.Button("Дублировать", DuplicateSelected).WithIcon("duplicate"),
+                        MenuBlock.Button("Удалить", DeleteSelected).As(MenuTone.Danger, "delete")));
                     string lockId = _selection.SelectedId;
                     m.Add(MenuBlock.Button("Закрепить на месте", () => SetObjectLocked(lockId, true)));
                 }
                 else
                 {
-                    m.Add(MenuBlock.Row(MenuBlock.Button("Удалить", DeleteSelected)));
+                    m.Add(MenuBlock.Row(MenuBlock.Button("Удалить", DeleteSelected).As(MenuTone.Danger, "delete")));
                 }
             }
 
@@ -1435,7 +1435,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             }
 
             m.Add(MenuBlock.Space());
-            m.Add(MenuBlock.Button("Добавить перегородку", AddPartitionAction, ui.HasRoom));
+            m.Add(MenuBlock.Button("Добавить перегородку", AddPartitionAction, ui.HasRoom).WithIcon("plus"));
         }
 
         // ---------- варианты планировки (B-04) ----------
@@ -1452,7 +1452,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             m.Add(MenuBlock.Row(
                 MenuBlock.Button("Новый: копия текущего", () => CreateVariant(true)),
                 MenuBlock.Button("Новый: пустой", () => CreateVariant(false))));
-            m.Add(MenuBlock.Button("Удалить открытый вариант", DeleteActiveVariant, ui.Variants.Count > 1));
+            m.Add(MenuBlock.Button("Удалить открытый вариант", DeleteActiveVariant, ui.Variants.Count > 1).As(MenuTone.Danger, "delete"));
         }
 
         private void SwitchVariant(string variantId)

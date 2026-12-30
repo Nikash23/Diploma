@@ -24,6 +24,16 @@ namespace XrInterior.ProjectData.UnityIntegration
         Space       // небольшой отступ
     }
 
+    /// <summary>Роль блока: от неё зависит цвет в VR-панели (сами цвета - в UiTheme).</summary>
+    public enum MenuTone
+    {
+        Normal,
+        Primary,   // главное действие на экране (синяя кнопка)
+        Danger,    // удаление (красная кнопка)
+        Warning,   // предупреждение (жёлтый текст)
+        Message    // сообщение о последнем действии (плашка)
+    }
+
     public sealed class MenuBlock
     {
         public MenuKind Kind;
@@ -35,6 +45,22 @@ namespace XrInterior.ProjectData.UnityIntegration
         public Action Action;            // нажатие (у Stepper - кнопка «-»)
         public Action Action2;           // только Stepper: кнопка «+»
         public List<MenuBlock> Cells;    // только Row
+        public MenuTone Tone = MenuTone.Normal;
+        public string Icon = "";         // Button: имя иконки из Resources/ui/icons, пусто - без иконки
+
+        /// <summary>Задать роль блока: MenuBlock.Button(...).As(MenuTone.Danger, "delete").</summary>
+        public MenuBlock As(MenuTone tone, string icon = "")
+        {
+            Tone = tone;
+            Icon = icon;
+            return this;
+        }
+
+        public MenuBlock WithIcon(string icon)
+        {
+            Icon = icon;
+            return this;
+        }
 
         public static MenuBlock Label(string text)
         {
@@ -91,6 +117,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             if (other == null) return false;
             if (Kind != other.Kind || Text != other.Text || Value != other.Value) return false;
+            if (Tone != other.Tone || Icon != other.Icon) return false;
             if (Tint != other.Tint || Enabled != other.Enabled || On != other.On) return false;
             if ((Action != null) != (other.Action != null) || (Action2 != null) != (other.Action2 != null)) return false;
             return SameBlocks(Cells, other.Cells);

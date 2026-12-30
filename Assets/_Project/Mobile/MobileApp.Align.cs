@@ -278,7 +278,7 @@ namespace XrInterior.Mobile
                 : _corners.Count > 0 ? "Телефон потерял место. С середины комнаты наведите крестик на ПЕРВЫЙ угол, который отметили. Близко не подходите."
                 : "С середины комнаты наведите крестик на любой настоящий угол, где стены сходятся с полом, и нажмите кнопку. Близко не подходите.";
             MobileUi.Label(_bottom, hint, 36, Color.white, FontStyle.Normal, TextAnchor.MiddleCenter);
-            _live = MobileUi.Label(_bottom, " ", 40, MobileUi.Accent, FontStyle.Bold, TextAnchor.MiddleCenter);
+            _live = MobileUi.Label(_bottom, " ", 40, MobileUi.AccentText, FontStyle.Bold, TextAnchor.MiddleCenter);
             if (!string.IsNullOrEmpty(_alignMessage)) MobileUi.Label(_bottom, _alignMessage, 36, Problem, FontStyle.Bold, TextAnchor.MiddleCenter);
             if (_corners.Count == 0 && !second)
                 MobileUi.Button(_bottom, _moveRoom ? "Один палец поворачивает, два двигают" : "Подвинуть пальцами", () => { _moveRoom = !_moveRoom; RefreshBars(); }, _moveRoom);
@@ -593,7 +593,7 @@ namespace XrInterior.Mobile
             MobileUi.Label(_bottom, text, 36, Color.white, FontStyle.Bold, TextAnchor.MiddleCenter);
             string passage = PassageText(report);
             if (passage != null)
-                MobileUi.Label(_bottom, passage, 34, report.Unreachable > 0 ? Problem : MobileUi.Accent, FontStyle.Normal, TextAnchor.MiddleCenter);
+                MobileUi.Label(_bottom, passage, 34, report.Unreachable > 0 ? Problem : MobileUi.AccentText, FontStyle.Normal, TextAnchor.MiddleCenter);
             if (_door == null) MobileUi.Label(_bottom, "Дверь не отмечена: мебель может её закрыть.", 34, Problem, FontStyle.Normal, TextAnchor.MiddleCenter);
             if (_fitNote != null) MobileUi.Label(_bottom, _fitNote, 34, Problem, FontStyle.Normal, TextAnchor.MiddleCenter);
             RectTransform row = MobileUi.Row(_bottom);
@@ -641,7 +641,7 @@ namespace XrInterior.Mobile
             {
                 MobileUi.Button(_bottom, "Контур съехал? Поправить", StartFix);
             }
-            _live = MobileUi.Label(_bottom, " ", 40, MobileUi.Accent, FontStyle.Bold, TextAnchor.MiddleCenter);
+            _live = MobileUi.Label(_bottom, " ", 40, MobileUi.AccentText, FontStyle.Bold, TextAnchor.MiddleCenter);
             if (_step == Step.Corner && n == 2)
                 MobileUi.Button(_bottom, "Комната прямоугольная", () => { _step = Step.FarWall; RefreshBars(); });
             if (_step == Step.Corner && n >= 4) MobileUi.Button(_bottom, "Готово, это все углы: " + n, FinishCorners);
@@ -665,7 +665,7 @@ namespace XrInterior.Mobile
             MobileUi.Button(row, "Отметить", MarkCorner, true);
         }
 
-        private static readonly Color Problem = new Color(1f, 0.62f, 0.35f);
+        private static readonly Color Problem = MobileUi.Warning;
 
         private void FillAdjustRows()
         {
@@ -675,10 +675,10 @@ namespace XrInterior.Mobile
                 float length = _fits[_fit].Length;
                 bool same = Mathf.Abs(length - _measured) <= RoomAlignment.SameWall;
                 MobileUi.Label(_bottom, "Стена в жизни " + M(_measured) + ", в проекте " + M(length) + (same ? "" : ". Это разные стены"),
-                    34, same ? MobileUi.Accent : MobileUi.Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
+                    34, same ? MobileUi.AccentText : MobileUi.Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
                 if (!RoomAlignment.Contains(_project.Rooms[0].Boundary, _fits[_fit], Viewer))
                     MobileUi.Label(_bottom, "Вы стоите за пределами комнаты: она меньше вашей. Подойдите к отмеченной стене или нажмите «Войти внутрь».",
-                        34, MobileUi.Accent, FontStyle.Normal, TextAnchor.MiddleCenter);
+                        34, MobileUi.AccentText, FontStyle.Normal, TextAnchor.MiddleCenter);
             }
             if (_room != null)
                 MobileUi.Label(_bottom, ShapeText(), 34, MobileUi.Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
@@ -741,7 +741,7 @@ namespace XrInterior.Mobile
         {
             PlanPoint v = Viewer;
             bool close = aim && PlanGeometry.Dist(v.X, v.Z, point.x, point.z) < TooClose;
-            _live.color = close ? Problem : MobileUi.Accent;
+            _live.color = close ? Problem : MobileUi.AccentText;
             if (close) _live.text = "Слишком близко, телефон собьётся. Отойдите на пару шагов";
         }
 

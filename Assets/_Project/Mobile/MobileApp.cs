@@ -163,7 +163,7 @@ namespace XrInterior.Mobile
             SetScreen(true);
             MobileUi.Clear(_listContent);
             MobileUi.Label(_listContent, "Мои проекты", 64, Color.white, FontStyle.Bold);
-            if (_message.Length > 0) MobileUi.Label(_listContent, _message, 34, MobileUi.Accent);
+            if (_message.Length > 0) MobileUi.Label(_listContent, _message, 34, MobileUi.AccentText);
 
             IReadOnlyList<ProjectInfo> projects = _projects.ListProjects();
             if (projects.Count == 0)
@@ -172,7 +172,7 @@ namespace XrInterior.Mobile
             {
                 string id = info.Id;
                 RectTransform card = MobileUi.Rect("Проект", _listContent);
-                card.gameObject.AddComponent<Image>().color = MobileUi.Card;
+                MobileUi.Skin(card, MobileUi.Card);
                 MobileUi.Column(card, 28, 14f);
                 MobileUi.Label(card, info.Name, 44, Color.white, FontStyle.Bold);
                 MobileUi.Label(card, SourceName(info.Source) + " · " + info.UpdatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm"), 32, MobileUi.Dim);
@@ -180,7 +180,7 @@ namespace XrInterior.Mobile
             }
 
             RectTransform example = MobileUi.Rect("Пример", _listContent);
-            example.gameObject.AddComponent<Image>().color = MobileUi.Card;
+            MobileUi.Skin(example, MobileUi.Card);
             MobileUi.Column(example, 28, 14f);
             MobileUi.Label(example, "Google Lab", 44, Color.white, FontStyle.Bold);
             MobileUi.Label(example, "Пример, всегда под рукой", 32, MobileUi.Dim);
@@ -462,13 +462,13 @@ namespace XrInterior.Mobile
         private void FillArBar()
         {
             _arShown = ArState();
-            if (_ar.Status.Length > 0) MobileUi.Label(_bottom, _ar.Status, 36, MobileUi.Accent, FontStyle.Normal, TextAnchor.MiddleCenter);
+            if (_ar.Status.Length > 0) MobileUi.Label(_bottom, _ar.Status, 36, MobileUi.AccentText, FontStyle.Normal, TextAnchor.MiddleCenter);
             _live = null;
             if (_step != Step.None || _fixing) { FillAlignBar(); FillPopup(); return; }
             if (_ar.Doubt && _room != null && _ar.IsPlaced)
                 MobileUi.Button(_bottom, "Телефон терял место. Мебель съехала? Вернуть", StartFix, true);
             if (!string.IsNullOrEmpty(_alignMessage) && !_ar.IsPlaced)
-                MobileUi.Label(_bottom, _alignMessage, 34, MobileUi.Accent, FontStyle.Normal, TextAnchor.MiddleCenter);
+                MobileUi.Label(_bottom, _alignMessage, 34, MobileUi.AccentText, FontStyle.Normal, TextAnchor.MiddleCenter);
             if (_ar.CanPlace && !_ar.IsPlaced && _job == null)
             {
                 RectTransform place = MobileUi.Row(_bottom);
@@ -493,7 +493,7 @@ namespace XrInterior.Mobile
         private void FillPopup()
         {
             LayoutRebuilder.ForceRebuildLayoutImmediate(_bottom);
-            _popup.anchoredPosition = new Vector2(0f, _bottom.rect.height + 12f);
+            _popup.anchoredPosition = new Vector2(0f, _bottom.rect.height + 28f);   // 16 - отступ нижней панели от края, 12 - промежуток
             _popup.gameObject.SetActive(_panel != Panel.None);
             MobileUi.Clear(_popup);
             if (_panel == Panel.Variants) FillVariants();
@@ -569,7 +569,7 @@ namespace XrInterior.Mobile
             string id = MaterialRules.GetMaterialId(_project, o.Id, MaterialSlots.Surface);
             MaterialInfo material = id != null && _catalog != null ? _catalog.GetMaterial(id) : null;
             MobileUi.Label(_popup, "Материал: " + (material != null ? material.Name : "как в модели"), 36, MobileUi.Dim);
-            MobileUi.Label(_popup, o.State == ElementState.Existing ? "Уже есть в помещении" : "Добавлено в проекте", 36, MobileUi.Accent);
+            MobileUi.Label(_popup, o.State == ElementState.Existing ? "Уже есть в помещении" : "Добавлено в проекте", 36, MobileUi.AccentText);
         }
 
         private static string M(float v) { return Mathf.Abs(v).ToString("0.00") + " м"; }

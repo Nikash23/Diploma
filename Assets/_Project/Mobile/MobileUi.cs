@@ -3,26 +3,32 @@
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
+using XrInterior.ProjectData.UnityIntegration;
 
 namespace XrInterior.Mobile
 {
     public static class MobileUi
     {
-        public static readonly Color Night = new Color(0.043f, 0.063f, 0.094f, 1f);
-        public static readonly Color Card = new Color(0.10f, 0.14f, 0.20f, 0.97f);
-        public static readonly Color ButtonColor = new Color(0.18f, 0.24f, 0.34f, 1f);
-        public static readonly Color Accent = new Color(0.24f, 0.86f, 0.59f, 1f);
-        public static readonly Color Dim = new Color(0.68f, 0.73f, 0.80f, 1f);
+        public static readonly Color Night = UiTheme.Night;
+        public static readonly Color Card = UiTheme.PanelSolid;
+        public static readonly Color ButtonColor = UiTheme.Surface;
+        public static readonly Color Accent = UiTheme.Accent;           // главная кнопка, прицел, отметки
+        public static readonly Color AccentText = UiTheme.AccentText;   // синий текст
+        public static readonly Color Warning = UiTheme.Warning;
+        public static readonly Color Dim = UiTheme.TextDim;
 
-        private static Font _font;
+        private const int CardRadius = 32;     // экран телефона шириной 1080 единиц, поэтому скругления крупнее, чем в очках
+        private const int ButtonRadius = 24;
+        private const float Margin = 16f;      // отступ панелей от края экрана
 
-        private static Font Font
+        /// <summary>Скруглённая подложка: цвет из стиля, углы не искажаются.</summary>
+        public static Image Skin(RectTransform r, Color color, int radius = CardRadius)
         {
-            get
-            {
-                if (_font == null) _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-                return _font;
-            }
+            var image = r.gameObject.AddComponent<Image>();
+            image.sprite = UiTheme.Rounded(radius);
+            image.type = Image.Type.Sliced;
+            image.color = color;
+            return image;
         }
 
         public static RectTransform Rect(string name, Transform parent)
@@ -47,9 +53,9 @@ namespace XrInterior.Mobile
             r.anchorMin = new Vector2(0f, y);
             r.anchorMax = new Vector2(1f, y);
             r.pivot = new Vector2(0.5f, y);
-            r.anchoredPosition = new Vector2(0f, top ? -offset : offset);
-            r.sizeDelta = Vector2.zero;
-            r.gameObject.AddComponent<Image>().color = color;
+            r.anchoredPosition = new Vector2(0f, top ? -offset - Margin : offset + Margin);
+            r.sizeDelta = new Vector2(-2f * Margin, 0f);
+            Skin(r, color);
             Column(r, 24, 16f);
             r.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             return r;
@@ -81,9 +87,8 @@ namespace XrInterior.Mobile
             TextAnchor anchor = TextAnchor.MiddleLeft)
         {
             var t = Rect("Текст", parent).gameObject.AddComponent<Text>();
-            t.font = Font;
+            t.font = UiTheme.GetFont(style == FontStyle.Bold);
             t.fontSize = size;
-            t.fontStyle = style;
             t.color = color;
             t.alignment = anchor;
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -96,15 +101,20 @@ namespace XrInterior.Mobile
         public static Button Button(Transform parent, string text, UnityAction click, bool on = false, float height = 110f)
         {
             RectTransform r = Rect("Кнопка " + text, parent);
-            var image = r.gameObject.AddComponent<Image>();
-            image.color = on ? Accent : ButtonColor;
+            Image image = Skin(r, on ? Accent : ButtonColor, ButtonRadius);
             var button = r.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
             button.onClick.AddListener(click);
             var size = r.gameObject.AddComponent<LayoutElement>();
             size.minHeight = size.preferredHeight = height;
-            Text label = Label(r, text, 38, on ? Night : Color.white, FontStyle.Bold, TextAnchor.MiddleCenter);
+            Text label = Label(r, text, 36, on ? UiTheme.OnAccent : Color.white, FontStyle.Bold, TextAnchor.MiddleCenter);
             Stretch(label.rectTransform);
+            label.rectTransform.offsetMin = new Vector2(12f, 4f);
+            label.rectTransform.offsetMax = new Vector2(-12f, -4f);
+            label.resizeTextForBestFit = true;   // длинная надпись уменьшается, а не вылезает за кнопку
+            label.resizeTextMinSize = 24;
+            label.resizeTextMaxSize = 36;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
             return button;
         }
 

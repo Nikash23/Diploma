@@ -57,7 +57,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (_kbTarget != KeyboardTarget.None) { AddKeyboard(m); return; }
             if (_wizard) { AddWizard(m); return; }
 
-            m.Add(MenuBlock.Button("+  Новый проект", StartWizard));
+            m.Add(MenuBlock.Button("Новый проект", StartWizard).As(MenuTone.Primary, "plus"));
             m.Add(MenuBlock.Space());
 
             IReadOnlyList<ProjectInfo> list = ProjectListCached();
@@ -78,16 +78,16 @@ namespace XrInterior.ProjectData.UnityIntegration
 
                 if (_deleteId == id)
                 {
-                    m.Add(MenuBlock.Status("Удалить «" + name + "»? Это нельзя отменить."));
+                    m.Add(MenuBlock.Status("Удалить «" + name + "»? Это нельзя отменить.").As(MenuTone.Warning));
                     m.Add(MenuBlock.Row(
-                        MenuBlock.Button("Да, удалить", () => DeleteProject(id)),
+                        MenuBlock.Button("Да, удалить", () => DeleteProject(id)).As(MenuTone.Danger, "delete"),
                         MenuBlock.Button("Нет", () => _deleteId = null)));
                     continue;
                 }
                 m.Add(MenuBlock.Row(
-                    MenuBlock.Button(open ? "Открыт" : "Открыть", () => { OpenProject(id); OpenTab(TabEdit); }, !open, open),
-                    MenuBlock.Button("Переименовать", () => StartKeyboard(KeyboardTarget.Rename, name, id)),
-                    MenuBlock.Button("Удалить", () => _deleteId = id)));
+                    MenuBlock.Button(open ? "Открыт" : "Открыть", () => { OpenProject(id); OpenTab(TabEdit); }, !open, open).WithIcon(open ? "check" : "open"),
+                    MenuBlock.Button("Переименовать", () => StartKeyboard(KeyboardTarget.Rename, name, id)).WithIcon("edit"),
+                    MenuBlock.Button("Удалить", () => _deleteId = id).As(MenuTone.Danger, "delete")));
             }
         }
 
@@ -107,7 +107,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             m.Add(MenuBlock.Status("Новый проект"));
             m.Add(MenuBlock.Label("Название: " + _newName));
-            m.Add(MenuBlock.Button("Изменить название", () => StartKeyboard(KeyboardTarget.NewName, _newName, null)));
+            m.Add(MenuBlock.Button("Изменить название", () => StartKeyboard(KeyboardTarget.NewName, _newName, null)).WithIcon("edit"));
 
             m.Add(MenuBlock.Space());
             m.Add(MenuBlock.Label("Откуда взять помещение:"));
@@ -149,7 +149,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             m.Add(MenuBlock.Space());
             m.Add(MenuBlock.Row(
-                MenuBlock.Button("Создать и открыть", CreateFromWizard, canCreate),
+                MenuBlock.Button("Создать и открыть", CreateFromWizard, canCreate).As(MenuTone.Primary, "plus"),
                 MenuBlock.Button("Отмена", () => _wizard = false)));
         }
 
@@ -284,7 +284,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 MenuBlock.Button("-", () => Type("-")),
                 MenuBlock.Button("Стереть", Backspace)));
             m.Add(MenuBlock.Row(
-                MenuBlock.Button("Готово", FinishKeyboard, _kbText.Trim().Length > 0),
+                MenuBlock.Button("Готово", FinishKeyboard, _kbText.Trim().Length > 0).As(MenuTone.Primary, "check"),
                 MenuBlock.Button("Очистить", () => _kbText = ""),
                 MenuBlock.Button("Отмена", () => _kbTarget = KeyboardTarget.None)));
         }

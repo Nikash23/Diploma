@@ -48,7 +48,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             m.Add(MenuBlock.Button("Закрепить", () => SetObjectLocked(id, true)));
             m.Add(MenuBlock.Row(
                 MenuBlock.Button("Дублировать", DuplicateSelected),
-                MenuBlock.Button("Удалить", DeleteSelected)));
+                MenuBlock.Button("Удалить", DeleteSelected).As(MenuTone.Danger, "delete")));
             return true;
         }
 

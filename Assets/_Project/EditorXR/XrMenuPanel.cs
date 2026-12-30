@@ -64,7 +64,7 @@ namespace XrInterior.EditorXR
         public float wheelStep = 90f;
 
         [Header("Размер панели")]
-        public Vector2 panelSize = new Vector2(640f, 860f);
+        public Vector2 panelSize = new Vector2(760f, 860f);
         [Tooltip("Размер одного пикселя панели в метрах")]
         public float pixelsToMeters = 0.0013f;
 
@@ -75,7 +75,6 @@ namespace XrInterior.EditorXR
         private ScrollRect _scroll;
         private GameObject _scrollRoot;
         private Text _collapseLabel;
-        private Font _font;
         private bool _built;
         private bool _collapsed;
         private int _builtVersion = -1;
@@ -95,12 +94,9 @@ namespace XrInterior.EditorXR
         private float _lastFire = -10f;
         private bool _lockedLogged;
 
-        private static readonly Color PanelColor = new Color(0.07f, 0.08f, 0.10f, 0.94f);
-        private static readonly Color ButtonColor = new Color(0.20f, 0.24f, 0.30f, 1f);
-        private static readonly Color ButtonOnColor = new Color(0.95f, 0.80f, 0.25f, 1f);
-        private static readonly Color HeaderColor = new Color(0.14f, 0.30f, 0.45f, 1f);
-        private static readonly Color DisabledColor = new Color(0.15f, 0.16f, 0.18f, 1f);
-        private static readonly Color DimText = new Color(0.55f, 0.55f, 0.58f, 1f);
+        // Цвета, шрифт и скругления - из общего стиля UiTheme (Figma).
+        private const float MinWidth = 760f;          // уже этой ширины надписи Inter на вкладках не помещаются
+        private const float CollapsedHeight = 104f;   // высота свёрнутой панели: шапка и поля
 
         // ---------- запуск ----------
 
@@ -119,9 +115,7 @@ namespace XrInterior.EditorXR
                 return;
             }
 
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (_font == null) _font = Font.CreateDynamicFontFromOSFont("Arial", 26);
-
+            if (panelSize.x < MinWidth) panelSize.x = MinWidth;
             BuildShell();
             _built = true;
 
@@ -193,11 +187,11 @@ namespace XrInterior.EditorXR
             _root.localScale = Vector3.one * pixelsToMeters;
 
             Image background = gameObject.AddComponent<Image>();
-            background.color = PanelColor;
+            Skin(background, UiTheme.Panel, UiTheme.RadiusPanel);
 
             VerticalLayoutGroup layout = gameObject.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(14, 14, 14, 14);
-            layout.spacing = 8f;
+            layout.padding = new RectOffset(20, 20, 20, 20);
+            layout.spacing = 12f;
             layout.childAlignment = TextAnchor.UpperCenter;
             layout.childControlWidth = true;
             layout.childControlHeight = true;
@@ -207,7 +201,7 @@ namespace XrInterior.EditorXR
             BuildHeaderBar();
 
             _topBox = NewRect("Состояние", _root);
-            AddVertical(_topBox, 6f);
+            AddVertical(_topBox, 8f);
 
             BuildScrollArea();
         }
@@ -218,6 +212,7 @@ namespace XrInterior.EditorXR
             LayoutElement barSize = bar.gameObject.AddComponent<LayoutElement>();
             barSize.minHeight = 64f;
             barSize.preferredHeight = 64f;
+            barSize.flexibleHeight = 0f;   // иначе шапка забирает часть высоты у списка
 
             HorizontalLayoutGroup row = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
             row.spacing = 8f;
@@ -227,17 +222,17 @@ namespace XrInterior.EditorXR
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
 
-            Text title = MakeText(bar, "Меню", 30, FontStyle.Bold, Color.white, TextAnchor.MiddleLeft);
+            Text title = MakeText(bar, "Меню", 32, true, UiTheme.Text, TextAnchor.MiddleLeft);
             LayoutElement titleSize = title.gameObject.AddComponent<LayoutElement>();
             titleSize.flexibleWidth = 1f;
             titleSize.minWidth = 70f;
 
-            MakeButton(bar, "▲", ButtonColor, Color.white, () => ScrollBy(-320f), true, 64f, 64f, TextAnchor.MiddleCenter);
-            MakeButton(bar, "▼", ButtonColor, Color.white, () => ScrollBy(320f), true, 64f, 64f, TextAnchor.MiddleCenter);
-            MakeButton(bar, "Ко мне", ButtonColor, Color.white, BringToUser, true, 64f, 112f, TextAnchor.MiddleCenter);
-            Button wrist = MakeButton(bar, "На руку", ButtonColor, Color.white, ToggleWrist, true, 64f, 120f, TextAnchor.MiddleCenter);
+            MakeButton(bar, "", UiTheme.Surface, UiTheme.Text, () => ScrollBy(-320f), true, 64f, 64f, false, "up", "Вверх");
+            MakeButton(bar, "", UiTheme.Surface, UiTheme.Text, () => ScrollBy(320f), true, 64f, 64f, false, "down", "Вниз");
+            MakeButton(bar, "Ко мне", UiTheme.Surface, UiTheme.Text, BringToUser, true, 64f, 116f, false, null);
+            Button wrist = MakeButton(bar, "На руку", UiTheme.Surface, UiTheme.Text, ToggleWrist, true, 64f, 124f, false, null);
             _wristLabel = wrist.GetComponentInChildren<Text>();
-            Button collapse = MakeButton(bar, "Свернуть", ButtonColor, Color.white, ToggleCollapsed, true, 64f, 140f, TextAnchor.MiddleCenter);
+            Button collapse = MakeButton(bar, "Свернуть", UiTheme.Surface, UiTheme.Text, ToggleCollapsed, true, 64f, 148f, false, null);
             _collapseLabel = collapse.GetComponentInChildren<Text>();
         }
 
@@ -251,7 +246,7 @@ namespace XrInterior.EditorXR
             size.minHeight = 200f;
 
             Image area = _scrollRoot.AddComponent<Image>();
-            area.color = new Color(1f, 1f, 1f, 0.04f);
+            area.color = new Color(1f, 1f, 1f, 0f);
 
             _scroll = _scrollRoot.AddComponent<ScrollRect>();
 
@@ -266,7 +261,7 @@ namespace XrInterior.EditorXR
             _content.anchorMax = new Vector2(1f, 1f);
             _content.pivot = new Vector2(0.5f, 1f);
             _content.sizeDelta = Vector2.zero;
-            AddVertical(_content, 6f);
+            AddVertical(_content, 8f);
             ContentSizeFitter fitter = _content.gameObject.AddComponent<ContentSizeFitter>();
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
@@ -291,7 +286,7 @@ namespace XrInterior.EditorXR
             _collapsed = !_collapsed;
             _topBox.gameObject.SetActive(!_collapsed);
             _scrollRoot.SetActive(!_collapsed);
-            _root.sizeDelta = _collapsed ? new Vector2(panelSize.x, 92f) : panelSize;
+            _root.sizeDelta = _collapsed ? new Vector2(panelSize.x, CollapsedHeight) : panelSize;
             if (_collapseLabel != null) _collapseLabel.text = _collapsed ? "Развернуть" : "Свернуть";
         }
 
@@ -450,31 +445,26 @@ namespace XrInterior.EditorXR
             switch (b.Kind)
             {
                 case MenuKind.Label:
-                    MakeText(parent, b.Text, 24, FontStyle.Normal, new Color(0.9f, 0.9f, 0.92f), TextAnchor.UpperLeft);
+                    MakeText(parent, b.Text, 22, false, UiTheme.TextDim, TextAnchor.UpperLeft);
                     break;
 
                 case MenuKind.Status:
-                    MakeText(parent, b.Text, 26, FontStyle.Bold, new Color(1f, 0.9f, 0.3f), TextAnchor.UpperLeft);
+                    BuildStatus(parent, b);
                     break;
 
                 case MenuKind.Header:
-                    MakeButton(parent, (b.On ? "[-] " : "[+] ") + b.Text, HeaderColor, Color.white, Click(b.Action), true, 60f, -1f, TextAnchor.MiddleLeft);
+                    MakeButton(parent, b.Text, UiTheme.SurfaceLow, UiTheme.Text, Click(b.Action), true, 60f, -1f, true, b.On ? "down" : "right");
                     break;
 
                 case MenuKind.Button:
-                    if (!b.Enabled)
-                        MakeButton(parent, b.Text, DisabledColor, DimText, null, false, 64f, -1f, TextAnchor.MiddleCenter);
-                    else if (b.On)
-                        MakeButton(parent, b.Text, ButtonOnColor, Color.black, Click(b.Action), true, 64f, -1f, TextAnchor.MiddleCenter);
-                    else
-                        MakeButton(parent, b.Text, ButtonColor, Color.white, Click(b.Action), true, 64f, -1f, TextAnchor.MiddleCenter);
+                    BuildButton(parent, b);
                     break;
 
                 case MenuKind.Row:
                 {
                     RectTransform row = NewRect("Строка", parent);
                     HorizontalLayoutGroup layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
-                    layout.spacing = 6f;
+                    layout.spacing = 8f;
                     layout.childControlWidth = true;
                     layout.childControlHeight = true;
                     layout.childForceExpandWidth = true;
@@ -488,7 +478,7 @@ namespace XrInterior.EditorXR
                     RectTransform row = NewRow(parent, TextAnchor.MiddleLeft, 8f);
                     RectTransform sample = NewRect("Образец", row);
                     Image color = sample.gameObject.AddComponent<Image>();
-                    color.color = b.Tint;
+                    Skin(color, b.Tint, UiTheme.RadiusSmall);
                     color.raycastTarget = false;
                     LayoutElement sampleSize = sample.gameObject.AddComponent<LayoutElement>();
                     sampleSize.minWidth = 34f;
@@ -497,11 +487,11 @@ namespace XrInterior.EditorXR
                     sampleSize.preferredHeight = 34f;
                     if (b.Action != null)
                     {
-                        MakeButton(row, b.Text, ButtonColor, Color.white, Click(b.Action), true, 56f, -1f, TextAnchor.MiddleLeft);
+                        MakeButton(row, b.Text, UiTheme.Surface, UiTheme.Text, Click(b.Action), true, 56f, -1f, true, null);
                     }
                     else
                     {
-                        Text text = MakeText(row, b.Text, 24, FontStyle.Normal, Color.white, TextAnchor.MiddleLeft);
+                        Text text = MakeText(row, b.Text, 24, false, UiTheme.Text, TextAnchor.MiddleLeft);
                         LayoutElement textSize = text.gameObject.AddComponent<LayoutElement>();
                         textSize.flexibleWidth = 1f;
                     }
@@ -510,29 +500,30 @@ namespace XrInterior.EditorXR
 
                 case MenuKind.Swatch:
                 {
-                    Color text = Luminance(b.Tint) > 0.55f ? Color.black : Color.white;
-                    MakeButton(parent, b.Text, b.Tint, text, Click(b.Action), true, 64f, -1f, TextAnchor.MiddleCenter);
+                    Color ink = Luminance(b.Tint) > 0.55f ? UiTheme.OnAccent : Color.white;
+                    string text = b.Text.StartsWith("• ") ? b.Text.Substring(2) : b.Text;   // текущий материал отмечен рамкой и галочкой
+                    Button swatch = MakeButton(parent, text, b.Tint, ink, Click(b.Action), true, 64f, -1f, false, b.On ? "check" : null);
+                    if (b.On) AddOutline(swatch, UiTheme.Accent, 4);
                     break;
                 }
 
                 case MenuKind.Check:
-                    MakeButton(parent, (b.On ? "[x] " : "[  ] ") + b.Text, b.On ? ButtonOnColor : ButtonColor,
-                        b.On ? Color.black : Color.white, Click(b.Action), true, 60f, -1f, TextAnchor.MiddleLeft);
+                    BuildToggle(parent, b);
                     break;
 
                 case MenuKind.Stepper:
                 {
                     RectTransform row = NewRow(parent, TextAnchor.MiddleCenter, 8f);
-                    Text title = MakeText(row, b.Text, 24, FontStyle.Normal, Color.white, TextAnchor.MiddleLeft);
+                    Text title = MakeText(row, b.Text, 24, false, UiTheme.Text, TextAnchor.MiddleLeft);
                     LayoutElement titleSize = title.gameObject.AddComponent<LayoutElement>();
                     titleSize.flexibleWidth = 1f;
                     titleSize.minWidth = 150f;
-                    MakeButton(row, "-", ButtonColor, Color.white, Click(b.Action), true, 64f, 72f, TextAnchor.MiddleCenter);
-                    Text value = MakeText(row, b.Value, 24, FontStyle.Bold, Color.white, TextAnchor.MiddleCenter);
+                    MakeButton(row, "", UiTheme.Surface, UiTheme.Text, Click(b.Action), true, 64f, 72f, false, "minus", b.Text + " -");
+                    Text value = MakeText(row, b.Value, 24, true, UiTheme.Text, TextAnchor.MiddleCenter);
                     LayoutElement valueSize = value.gameObject.AddComponent<LayoutElement>();
                     valueSize.minWidth = 110f;
                     valueSize.preferredWidth = 110f;
-                    MakeButton(row, "+", ButtonColor, Color.white, Click(b.Action2), true, 64f, 72f, TextAnchor.MiddleCenter);
+                    MakeButton(row, "", UiTheme.Surface, UiTheme.Text, Click(b.Action2), true, 64f, 72f, false, "plus", b.Text + " +");
                     break;
                 }
 
@@ -547,7 +538,82 @@ namespace XrInterior.EditorXR
             }
         }
 
+        // Сообщение - плашка, предупреждение - жёлтый текст, остальное - заголовок раздела.
+        private void BuildStatus(RectTransform parent, MenuBlock b)
+        {
+            if (b.Tone == MenuTone.Message)
+            {
+                string text = b.Text.TrimStart('»', ' ');
+                if (text.Length == 0) return;
+                RectTransform plate = NewRect("Сообщение", parent);
+                Image back = plate.gameObject.AddComponent<Image>();
+                Skin(back, UiTheme.Selected, UiTheme.RadiusButton);
+                back.raycastTarget = false;
+                AddVertical(plate, 0f);
+                plate.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(16, 16, 10, 10);
+                MakeText(plate, text, 22, false, UiTheme.Text, TextAnchor.MiddleLeft);
+                return;
+            }
+            bool warning = b.Tone == MenuTone.Warning;
+            MakeText(parent, b.Text, warning ? 24 : 26, true, warning ? UiTheme.Warning : UiTheme.Text, TextAnchor.UpperLeft);
+        }
+
+        private void BuildButton(RectTransform parent, MenuBlock b)
+        {
+            Color back = UiTheme.Surface;
+            Color ink = UiTheme.Text;
+            if (b.On) back = UiTheme.Selected;
+            else if (!b.Enabled) { back = UiTheme.SurfaceLow; ink = UiTheme.TextOff; }
+            else if (b.Tone == MenuTone.Primary) { back = UiTheme.Accent; ink = UiTheme.OnAccent; }
+            else if (b.Tone == MenuTone.Danger) { back = UiTheme.DangerBack; ink = UiTheme.DangerText; }
+
+            Button button = MakeButton(parent, b.Text, back, ink, b.Enabled ? Click(b.Action) : null, b.Enabled, 64f, -1f, false, b.Icon);
+            if (b.On) AddOutline(button, UiTheme.Accent, 3);
+        }
+
+        // Переключатель: надпись слева, тумблер справа.
+        private void BuildToggle(RectTransform parent, MenuBlock b)
+        {
+            Button button = MakeButton(parent, b.Text, UiTheme.Surface, UiTheme.Text, Click(b.Action), true, 60f, -1f, true, null);
+            Text label = button.GetComponentInChildren<Text>();
+            label.rectTransform.offsetMax = new Vector2(-88f, -4f);
+
+            RectTransform track = NewRect("Тумблер", (RectTransform)button.transform);
+            track.anchorMin = track.anchorMax = track.pivot = new Vector2(1f, 0.5f);
+            track.sizeDelta = new Vector2(62f, 32f);
+            track.anchoredPosition = new Vector2(-14f, 0f);
+            Image trackImage = track.gameObject.AddComponent<Image>();
+            Skin(trackImage, b.On ? UiTheme.Accent : UiTheme.ToggleOff, 16);
+            trackImage.raycastTarget = false;
+
+            RectTransform knob = NewRect("Кружок", track);
+            knob.anchorMin = knob.anchorMax = knob.pivot = new Vector2(b.On ? 1f : 0f, 0.5f);
+            knob.sizeDelta = new Vector2(24f, 24f);
+            knob.anchoredPosition = new Vector2(b.On ? -4f : 4f, 0f);
+            Image knobImage = knob.gameObject.AddComponent<Image>();
+            Skin(knobImage, Color.white, 11);
+            knobImage.raycastTarget = false;
+        }
+
         // ---------- элементы uGUI ----------
+
+        private static void Skin(Image image, Color color, int radius)
+        {
+            image.sprite = UiTheme.Rounded(radius);
+            image.type = Image.Type.Sliced;
+            image.color = color;
+        }
+
+        private static void AddOutline(Button button, Color color, int width)
+        {
+            RectTransform rect = NewRect("Рамка", (RectTransform)button.transform);
+            Stretch(rect);
+            Image image = rect.gameObject.AddComponent<Image>();
+            image.sprite = UiTheme.Outline(UiTheme.RadiusButton, width);
+            image.type = Image.Type.Sliced;
+            image.color = color;
+            image.raycastTarget = false;
+        }
 
         private static RectTransform NewRect(string objectName, RectTransform parent)
         {
@@ -591,14 +657,13 @@ namespace XrInterior.EditorXR
 
         private static float Luminance(Color c) { return 0.3f * c.r + 0.59f * c.g + 0.11f * c.b; }
 
-        private Text MakeText(RectTransform parent, string text, int size, FontStyle style, Color color, TextAnchor alignment)
+        private Text MakeText(RectTransform parent, string text, int size, bool semiBold, Color color, TextAnchor alignment)
         {
             RectTransform rect = NewRect("Текст", parent);
             Text label = rect.gameObject.AddComponent<Text>();
-            label.font = _font;
+            label.font = UiTheme.GetFont(semiBold);
             label.text = text;
             label.fontSize = size;
-            label.fontStyle = style;
             label.color = color;
             label.alignment = alignment;
             label.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -608,12 +673,13 @@ namespace XrInterior.EditorXR
         }
 
         // width меньше нуля: кнопка занимает всё свободное место в строке.
+        // icon: имя иконки или null; logName: имя для Console, если на кнопке только иконка.
         private Button MakeButton(RectTransform parent, string text, Color back, Color textColor, UnityAction click,
-            bool enabled, float height, float width, TextAnchor alignment)
+            bool enabled, float height, float width, bool left, string icon, string logName = null)
         {
             RectTransform rect = NewRect("Кнопка", parent);
             Image image = rect.gameObject.AddComponent<Image>();
-            image.color = back;
+            Skin(image, back, UiTheme.RadiusButton);
 
             Button button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
@@ -633,7 +699,7 @@ namespace XrInterior.EditorXR
             // Нажатие обрабатывает сторож (клик и запасной путь по отпусканию), а не button.onClick.
             XrMenuButtonProbe probe = rect.gameObject.AddComponent<XrMenuButtonProbe>();
             probe.Owner = this;
-            probe.Label = text;
+            probe.Label = logName ?? text;
             probe.Action = click;
             _probes.Add(probe);
 
@@ -647,22 +713,41 @@ namespace XrInterior.EditorXR
             }
             else size.flexibleWidth = 1f;
 
-            RectTransform labelRect = NewRect("Надпись", rect);
-            Stretch(labelRect);
-            labelRect.offsetMin = new Vector2(10f, 4f);
-            labelRect.offsetMax = new Vector2(-10f, -4f);
-            Text label = labelRect.gameObject.AddComponent<Text>();
-            label.font = _font;
-            label.text = text;
-            label.fontSize = 26;
-            label.color = textColor;
-            label.alignment = alignment;
-            label.resizeTextForBestFit = true;
-            label.resizeTextMinSize = 14;
-            label.resizeTextMaxSize = 26;
-            label.horizontalOverflow = HorizontalWrapMode.Wrap;
-            label.verticalOverflow = VerticalWrapMode.Truncate;
-            label.raycastTarget = false;
+            Sprite picture = UiTheme.Icon(icon);
+            Text label = null;
+            if (text.Length > 0 || picture == null)
+            {
+                RectTransform labelRect = NewRect("Надпись", rect);
+                Stretch(labelRect);
+                labelRect.offsetMin = new Vector2(left ? 16f : 10f, 4f);
+                labelRect.offsetMax = new Vector2(-10f, -4f);
+                label = labelRect.gameObject.AddComponent<Text>();
+                label.font = UiTheme.GetFont(true);
+                label.text = text;
+                label.fontSize = 24;
+                label.color = textColor;
+                label.alignment = left ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
+                label.resizeTextForBestFit = picture == null;   // с иконкой размер подбирает XrButtonLabel
+                label.resizeTextMinSize = 14;
+                label.resizeTextMaxSize = 24;
+                label.horizontalOverflow = HorizontalWrapMode.Wrap;
+                label.verticalOverflow = VerticalWrapMode.Truncate;
+                label.raycastTarget = false;
+            }
+
+            if (picture != null)
+            {
+                RectTransform iconRect = NewRect("Иконка", rect);
+                Image iconImage = iconRect.gameObject.AddComponent<Image>();
+                iconImage.sprite = picture;
+                iconImage.color = textColor;
+                iconImage.raycastTarget = false;
+
+                XrButtonLabel pair = rect.gameObject.AddComponent<XrButtonLabel>();
+                pair.Icon = iconRect;
+                pair.Label = label;
+                pair.Left = left;
+            }
             return button;
         }
 
@@ -789,7 +874,7 @@ namespace XrInterior.EditorXR
         {
             Transform hand = FindLeftHand();
             if (hand == null) { SetWrist(false); return; }
-            float height = (_collapsed ? 92f : panelSize.y) * pixelsToMeters * wristScale;
+            float height = (_collapsed ? CollapsedHeight : panelSize.y) * pixelsToMeters * wristScale;
             Vector3 position = hand.position + Vector3.up * (wristLift + height);   // pivot панели - верхний край
             Vector3 look = position - eyes.position;
             look.y = 0f;
