@@ -128,6 +128,11 @@ namespace XrInterior.ProjectData
     {
         /// <summary>Ниже телефона хотя бы на столько: иначе это, скорее всего, стол, а не пол.</summary>
         public const float MinBelowPhone = 0.7f;
+        /// <summary>
+        /// Телефон в руках не бывает выше. Плоскость ещё ниже - ложная: ламинат отражает комнату, и ARCore находит «пол»
+        /// под настоящим полом, иногда большой.
+        /// </summary>
+        public const float MaxBelowPhone = 1.9f;
         private const float MinArea = 0.3f, BigEnough = 0.4f;
 
         /// <summary>
@@ -149,6 +154,6 @@ namespace XrInterior.ProjectData
             return found;
         }
 
-        private static bool IsCandidate(FoundPlane p, float phoneY) { return p.Area >= MinArea && phoneY - p.Y >= MinBelowPhone; }
+        private static bool IsCandidate(FoundPlane p, float phoneY) { return p.Area >= MinArea && phoneY - p.Y >= MinBelowPhone && phoneY - p.Y <= MaxBelowPhone; }
     }
 }

@@ -34,7 +34,8 @@ namespace XrInterior.ProjectData.Tests
                 items.Add(new FloorItem
                 {
                     Id = "i" + items.Count, Kind = c.Id, X = o.Position.X, Z = o.Position.Z, Yaw = o.Rotation.Y,
-                    Width = c.Size.X * o.Scale.X, Depth = c.Size.Z * o.Scale.Z, AgainstWall = c.AlignToWall && c.CategoryId != "tables"
+                    Width = c.Size.X * o.Scale.X, Depth = c.Size.Z * o.Scale.Z, AgainstWall = c.AlignToWall && c.CategoryId != "tables",
+                    Opens = c.CategoryId == "storage", Height = c.Size.Y * o.Scale.Y
                 });
             }
             RoomFit.PairSeats(items, i => catalog.GetItem(i.Kind).CategoryId == "seating", i => catalog.GetItem(i.Kind).CategoryId == "tables");
@@ -93,7 +94,14 @@ namespace XrInterior.ProjectData.Tests
             return best;
         }
 
-        private static void AssertRules(string name, List<PlanPoint> room, DoorSpot door, List<FloorItem> placed)
+        private static FloorItem Front(FloorItem o)
+        {
+            PlanPoint q = RoomAlignment.Rotate(new PlanPoint(0f, o.Depth / 2f + 0.3f), o.Yaw);
+            o.X += q.X; o.Z += q.Z; o.Depth = 0.6f;
+            return o;
+        }
+
+        private static void AssertRules(string name, List<PlanPoint> room, DoorSpot door, List<FloorItem> placed, List<WindowSpot> windows)
         {
             foreach (FloorItem o in placed)
             {
@@ -103,6 +111,18 @@ namespace XrInterior.ProjectData.Tests
                     Assert.IsFalse(PlanGeometry.Contains(door.Clear, d.X, d.Z), name + ": " + o.Id + " перед дверью");
                     foreach (FloorItem q in placed) if (q.Id != o.Id) Assert.IsFalse(In(q, d.X, d.Z, -0.01f), name + ": " + o.Id + " в " + q.Id);
                 }
+                if (o.Opens)
+                {
+                    FloorItem front = Front(o);
+                    foreach (PlanPoint d in Dots(front))
+                    {
+                        Assert.IsTrue(PlanGeometry.Contains(room, d.X, d.Z), name + ": перед шкафом стена");
+                        foreach (FloorItem q in placed) if (q.Id != o.Id) Assert.IsFalse(In(q, d.X, d.Z, -0.01f), name + ": перед шкафом " + q.Id);
+                    }
+                }
+                if (o.Height > 1.3f)
+                    foreach (WindowSpot w in windows)
+                        foreach (PlanPoint d in Dots(o)) Assert.IsFalse(PlanGeometry.Contains(w.Clear, d.X, d.Z), name + ": " + o.Id + " перед окном");
                 if (o.Group == null) continue;
                 Assert.AreEqual(2, placed.Count(q => q.Group == o.Group), name + ": стол и кресло вместе");
                 if (!o.Seat) continue;
@@ -146,9 +166,9 @@ namespace XrInterior.ProjectData.Tests
                     if (a >= 0 && b >= 0 && a < nx && b < nz && !seen.Contains(b * nx + a) && free(a, b)) { seen.Add(b * nx + a); queue.Enqueue(b * nx + a); }
                 }
             }
-            foreach (FloorItem chair in placed.Where(o => o.Seat))
+            foreach (FloorItem chair in placed.Where(o => o.Seat || o.Opens))
             {
-                FloorItem pull = Pull(chair, placed.First(q => q.Id == chair.Group));
+                FloorItem pull = chair.Opens ? Front(chair) : Pull(chair, placed.First(q => q.Id == chair.Group));
                 Assert.IsTrue(seen.Any(c => FootRect.Of(pull).Distance(minX + 0.013f + c % nx * step, minZ + 0.013f + c / nx * step) <= 0.45f),
                     name + ": к " + chair.Id + " не пройти");
             }
@@ -170,13 +190,19 @@ namespace XrInterior.ProjectData.Tests
                         List<PlanPoint> real = room.Value.Select(p => RoomAlignment.Rotate(p, angle)).ToList();
                         DoorSpot door = DoorSpot.Find(real, RoomAlignment.Rotate(at, angle), S);
                         Assert.IsNotNull(door, name);
-                        List<ComfortResult> all = ComfortFit.Find(items, yaw, real, door, S);
+                        // Окно на стене слева, метр шириной.
+                        var windows = new List<WindowSpot>
+                        {
+                            WindowSpot.Find(real, RoomAlignment.Rotate(new PlanPoint(0.02f, 1.7f), angle), RoomAlignment.Rotate(new PlanPoint(-0.03f, 0.7f), angle), S)
+                        };
+                        Assert.IsNotNull(windows[0], name);
+                        List<ComfortResult> all = ComfortFit.Find(items, yaw, real, door, S, windows);
                         if (room.Key != "маленькая") Assert.Greater(all.Count, 0, name);
                         foreach (ComfortResult f in all)
                         {
                             List<FloorItem> placed = ComfortCheck.InRoom(items, f.Fit);
                             Assert.AreEqual(f.Fit.Items.Count, placed.Count);
-                            AssertRules(name, real, door, placed);
+                            AssertRules(name, real, door, placed, windows);
                             Assert.AreEqual(0, f.Report.Problems.Count);
                             if (f.Report.Workplaces > 0) Assert.GreaterOrEqual(f.Report.NarrowestPassage, S.Passage - 0.001f, name);
                             foreach (FloorItem o in placed)
@@ -291,6 +317,62 @@ namespace XrInterior.ProjectData.Tests
             Assert.AreEqual(0, f.Report.Workplaces);
         }
 
+        [Test]
+        public void Window_SticksToWall_AnyOrderOfEdges()
+        {
+            List<PlanPoint> room = Rooms["Г-образная"];
+            foreach (bool swap in new[] { false, true })
+            {
+                PlanPoint a = new PlanPoint(1f, 0.1f), b = new PlanPoint(2.5f, -0.05f);
+                WindowSpot w = WindowSpot.Find(room, swap ? b : a, swap ? a : b, S);
+                Assert.AreEqual(1.5f, PlanGeometry.Dist(w.A.X, w.A.Z, w.B.X, w.B.Z), 0.001f);
+                Assert.AreEqual(0f, w.A.Z, 0.001f);
+                Assert.AreEqual(0.6f, w.Clear.Max(p => p.Z), 0.001f);
+            }
+            Assert.IsNull(WindowSpot.Find(room, new PlanPoint(1, 0), new PlanPoint(1.1f, 0), S), "два раза в одном месте");
+            // Край отметили за углом: окно заканчивается на углу.
+            WindowSpot edge = WindowSpot.Find(room, new PlanPoint(3.5f, 0), new PlanPoint(5.2f, 0), S);
+            Assert.AreEqual(5f, Math.Max(edge.A.X, edge.B.X), 0.001f);
+        }
+
+        [Test]
+        public void Check_CabinetFrontAndWindows()
+        {
+            List<PlanPoint> room = Rooms["прямоугольная"];
+            DoorSpot door = DoorSpot.Find(room, new PlanPoint(3, 0), S);
+            var windows = new List<WindowSpot> { WindowSpot.Find(room, new PlanPoint(0, 2), new PlanPoint(0, 3.5f), S) };
+            Func<FloorItem[], string> check = items => string.Join(";", ComfortCheck.Check(room, door, items, S, windows).Problems);
+            // Спинкой к левой стене, открывается вправо.
+            var cabinet = new FloorItem { Id = "шкаф", X = 0.25f, Z = 1f, Width = 1f, Depth = 0.4f, Yaw = 90f, Opens = true, Height = 2f };
+            Assert.AreEqual("", check(new[] { cabinet }));
+            StringAssert.Contains("Перед шкафом мешает мебель", check(new[] { cabinet, new FloorItem { Id = "тумба", X = 0.9f, Z = 1f, Width = 0.4f, Depth = 0.4f } }));
+            cabinet.Z = 2.5f;
+            StringAssert.Contains("Загораживает окно", check(new[] { cabinet }));
+            cabinet.Height = 0.8f;
+            Assert.AreEqual("", check(new[] { cabinet }), "низкая тумба под окном не мешает");
+            cabinet.Yaw = -90f;
+            StringAssert.Contains("Перед шкафом стена", check(new[] { cabinet }));
+        }
+
+        // Окна на трёх стенах: шкафам и телевизорам места почти нет, но столы у окон стоять могут.
+        [Test]
+        public void Windows_MoveTallThingsAway_DesksStay()
+        {
+            float yaw;
+            List<FloorItem> items = Lab(out yaw);
+            List<PlanPoint> room = Rooms["прямоугольная"];
+            DoorSpot door = DoorSpot.Find(room, new PlanPoint(3, 0), S);
+            var windows = new List<WindowSpot>
+            {
+                WindowSpot.Find(room, new PlanPoint(0, 0), new PlanPoint(0, 5), S), WindowSpot.Find(room, new PlanPoint(6, 0), new PlanPoint(6, 5), S),
+                WindowSpot.Find(room, new PlanPoint(0, 5), new PlanPoint(6, 5), S)
+            };
+            ComfortResult without = ComfortFit.Find(items, yaw, room, door, S)[0], with = ComfortFit.Find(items, yaw, room, door, S, windows)[0];
+            Assert.AreEqual(without.Report.Workplaces, with.Report.Workplaces);
+            foreach (FloorItem o in ComfortCheck.InRoom(items, with.Fit).Where(o => o.Height > 1.3f))
+                foreach (WindowSpot w in windows) Assert.IsFalse(PlanGeometry.Contains(w.Clear, o.X, o.Z));
+        }
+
         // Снимок «Максимума», сделанный до появления «Удобно»: площадь, поворот, сдвиг, сколько вошло, сколько переставлено.
         [Test]
         public void Maximum_GivesSameResultAsBefore()
@@ -331,6 +413,31 @@ namespace XrInterior.ProjectData.Tests
                     Assert.AreEqual((int)n[5], f.Moved.Count, name);
                 }
             }
+        }
+
+        // Шкаф закрыл дверь (видно на телефоне 29 декабря). Место перед отмеченной дверью свободно и в «Максимуме».
+        [Test]
+        public void Maximum_NeverBlocksMarkedDoor()
+        {
+            float yaw;
+            List<FloorItem> items = Lab(out yaw);
+            int blockedBefore = 0;
+            foreach (KeyValuePair<string, List<PlanPoint>> r in Rooms)
+                for (int i = 0; i < r.Value.Count; i++)
+                    foreach (float turn in new[] { 0f, 27f })   // телефон видит комнату под любым углом
+                    {
+                        List<PlanPoint> room = r.Value.Select(p => RoomAlignment.Rotate(p, turn)).ToList();
+                        PlanPoint a = room[i], b = room[(i + 1) % room.Count];
+                        DoorSpot door = DoorSpot.Find(room, new PlanPoint((a.X + b.X) / 2f, (a.Z + b.Z) / 2f), S);
+                        if (door == null) continue;
+                        FootRect zone = FootRect.FromCorners(door.Clear);
+                        Func<RoomFitResult, bool> blocks = f => ComfortCheck.InRoom(items, f).Any(o => FootRect.Of(o).Overlaps(zone, 0.01f));
+                        blockedBefore += RoomFit.Find(items, yaw, room).Count(blocks);
+                        List<RoomFitResult> now = RoomFit.Find(items, yaw, room, new[] { door.Clear });
+                        Assert.AreEqual(0, now.Count(blocks), r.Key + ", стена " + i);
+                        if (RoomFit.Find(items, yaw, room).Count > 0 && Math.Abs(RoomDimensions.SignedArea(room)) > 10f) Assert.Greater(now.Count, 0, r.Key);
+                    }
+            Assert.Greater(blockedBefore, 0, "без этого правила дверь загораживалась");
         }
 
         private static float Mod(float a) { a %= 360f; return a > 180f ? a - 360f : a < -180f ? a + 360f : a; }

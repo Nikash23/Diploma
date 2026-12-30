@@ -58,10 +58,24 @@ namespace XrInterior.ProjectData
             return r;
         }
 
+        /// <summary>Место перед шкафом, чтобы открыть дверцы.</summary>
+        public static FootRect FrontZone(FloorItem o, ComfortSettings s)
+        {
+            FootRect r = FootRect.Of(o);
+            float d = r.HalfZ + s.CabinetFront / 2f;
+            r.X += d * r.Sin;
+            r.Z += d * r.Cos;
+            r.HalfZ = s.CabinetFront / 2f;
+            return r;
+        }
+
+        public static bool BlocksWindow(FloorItem o, ComfortSettings s) { return o.Height > s.BlocksWindow; }
+
         public static bool NeedsPull(FloorItem o, ComfortSettings s) { return o.Seat && Math.Max(o.Width, o.Depth) <= s.WidestChair; }
 
         /// <summary>room, door и items - в одних координатах (см. InRoom).</summary>
-        public static ComfortReport Check(IList<PlanPoint> room, DoorSpot door, IList<FloorItem> items, ComfortSettings s)
+        public static ComfortReport Check(IList<PlanPoint> room, DoorSpot door, IList<FloorItem> items, ComfortSettings s,
+            IList<WindowSpot> windows = null)
         {
             var report = new ComfortReport();
             float yaw;
@@ -107,6 +121,21 @@ namespace XrInterior.ProjectData
                 zones.Add(new KeyValuePair<string, FootRect>(o.Group, zone));
             }
 
+            var fronts = new List<KeyValuePair<string, FootRect>>();   // id шкафа - место перед ним
+            var glass = new List<FootRect>();
+            if (windows != null) foreach (WindowSpot w in windows) glass.Add(FootRect.FromCorners(w.Clear.ConvertAll(p => RoomAlignment.Rotate(p, yaw))));
+            for (int i = 0; i < solid.Count; i++)
+            {
+                FloorItem o = solid[i];
+                if (BlocksWindow(o, s) && glass.Exists(g => g.Overlaps(furniture[i], Touch))) report.Fail(o.Id, "Загораживает окно: ");
+                if (!o.Opens) continue;
+                FootRect front = FrontZone(o, s);
+                if (!front.Inside(shape)) report.Fail(o.Id, "Перед шкафом стена: ");
+                for (int k = 0; k < solid.Count; k++)
+                    if (k != i && front.Overlaps(furniture[k], Touch)) report.Fail(o.Id, "Перед шкафом мешает мебель: ");
+                fronts.Add(new KeyValuePair<string, FootRect>(o.Id, front));
+            }
+
             // Проходы. Сначала - до каких мест можно дойти, потом - насколько широкий человек дойдёт до всех этих мест.
             var walk = new WalkMap(shape, spot, s.Grid);
             walk.Walk(furniture, s.Passage);
@@ -117,6 +146,8 @@ namespace XrInterior.ProjectData
                 places.Add(z.Key);
                 if (!walk.Reached(z.Value, s.Passage / 2f)) lost.Add(z.Key);
             }
+            foreach (KeyValuePair<string, FootRect> f in fronts)
+                if (!walk.Reached(f.Value, s.Passage / 2f)) report.Fail(f.Key, "К шкафу нет прохода: ");
             foreach (string id in lost) report.Fail(id, "К рабочему месту нет прохода: ");
             report.Workplaces = places.Count;
             report.Unreachable = lost.Count;

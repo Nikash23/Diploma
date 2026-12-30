@@ -26,6 +26,10 @@ namespace XrInterior.ProjectData
         public bool AgainstWall;
         /// <summary>Плоский, по нему ходят: ковёр. Нужно только режиму «Удобно».</summary>
         public bool Flat;
+        /// <summary>Открывается спереди (сторона +Z): шкаф, тумба. Нужно только режиму «Удобно».</summary>
+        public bool Opens;
+        /// <summary>Высота, м: высокое не ставится перед окном. Нужно только режиму «Удобно».</summary>
+        public float Height;
         public float X, Z, Width, Depth, Yaw;
     }
 
@@ -82,9 +86,11 @@ namespace XrInterior.ProjectData
 
         /// <summary>
         /// Комната любой формы: углы подряд, в любую сторону. straightYaw - поворот, при котором стены проекта параллельны осям.
+        /// keepClear - места, где мебели быть не должно (перед дверью): прямоугольники вдоль стен, по четыре угла.
         /// Лучший вариант первый; пусто - ничего не поместилось или контур неправильный (см. RoomShape.Problem).
         /// </summary>
-        public static List<RoomFitResult> Find(IList<FloorItem> items, float straightYaw, IList<PlanPoint> corners)
+        public static List<RoomFitResult> Find(IList<FloorItem> items, float straightYaw, IList<PlanPoint> corners,
+            IList<List<PlanPoint>> keepClear = null)
         {
             var none = new List<RoomFitResult>();
             if (items.Count == 0 || RoomShape.Problem(corners) != null) return none;
@@ -94,13 +100,28 @@ namespace XrInterior.ProjectData
             List<PlanPoint> room = RoomAlignment.Inset(shape, Margin);
             if (RoomShape.Problem(room) != null) return none;
 
-            List<RoomFitResult> result = Find(items, Groups(items, true), straightYaw, room, roomYaw, shape.Count > 4);
+            var clear = new List<Box>();
+            if (keepClear != null) foreach (List<PlanPoint> zone in keepClear) clear.Add(Around(zone, roomYaw));
+
+            List<RoomFitResult> result = Find(items, Groups(items, true), straightYaw, room, clear, roomYaw, shape.Count > 4);
             // Совсем тесно, стол с креслом не входит: пусть будет хотя бы отдельный предмет.
-            return result.Count > 0 ? result : Find(items, Groups(items, false), straightYaw, room, roomYaw, shape.Count > 4);
+            return result.Count > 0 ? result : Find(items, Groups(items, false), straightYaw, room, clear, roomYaw, shape.Count > 4);
+        }
+
+        private static Box Around(List<PlanPoint> zone, float yaw)
+        {
+            var b = new Box { X0 = float.MaxValue, X1 = float.MinValue, Z0 = float.MaxValue, Z1 = float.MinValue };
+            foreach (PlanPoint corner in zone)
+            {
+                PlanPoint p = RoomAlignment.Rotate(corner, yaw);
+                b.X0 = Math.Min(b.X0, p.X); b.X1 = Math.Max(b.X1, p.X);
+                b.Z0 = Math.Min(b.Z0, p.Z); b.Z1 = Math.Max(b.Z1, p.Z);
+            }
+            return b;
         }
 
         private static List<RoomFitResult> Find(IList<FloorItem> items, List<List<int>> groups, float straightYaw,
-            List<PlanPoint> room, float roomYaw, bool severalPieces)
+            List<PlanPoint> room, List<Box> clear, float roomYaw, bool severalPieces)
         {
             var area = new float[groups.Count];
             for (int i = 0; i < area.Length; i++) foreach (int k in groups[i]) area[i] += items[k].Width * items[k].Depth;
@@ -110,7 +131,7 @@ namespace XrInterior.ProjectData
             var all = new List<int>();
             for (int i = 0; i < groups.Count; i++) all.Add(i);
             all.Sort((a, b) => area[b].CompareTo(area[a]));   // сначала крупные: плохие положения отсеиваются раньше
-            List<Candidate> first = Search(boxes, area, all, room, new List<Box>(), 0.5f);
+            List<Candidate> first = Search(boxes, area, all, room, new List<Box>(), clear, 0.5f);
 
             var result = new List<RoomFitResult>();
             var shown = new HashSet<string>();   // одинаковые на вид варианты не повторяем
@@ -123,17 +144,17 @@ namespace XrInterior.ProjectData
                 var taken = new List<Box>();
                 var free = new List<int>(all);
                 var r = new RoomFitResult { Score = c.Score, Yaw = straightYaw + 90f * c.Turn - roomYaw };
-                Center(c, boxes[c.Turn], room, taken);
+                Center(c, boxes[c.Turn], room, taken, clear);
                 r.Shift = RoomAlignment.Rotate(new PlanPoint(c.X, c.Z), -roomYaw);
                 Take(c, boxes[c.Turn], taken, free);
                 foreach (int g in c.Groups) foreach (int k in groups[g]) r.Items.Add(items[k].Id);
 
                 for (int piece = 1; severalPieces && piece < MaxPieces && free.Count > 0; piece++)
                 {
-                    List<Candidate> more = Search(boxes, area, free, room, taken, 0.999f);
+                    List<Candidate> more = Search(boxes, area, free, room, taken, clear, 0.999f);
                     if (more.Count == 0) break;
                     Candidate m = more[0];
-                    Center(m, boxes[m.Turn], room, taken);
+                    Center(m, boxes[m.Turn], room, taken, clear);
                     Take(m, boxes[m.Turn], taken, free);
                     r.Score += m.Score;
                     float yaw = straightYaw + 90f * m.Turn - roomYaw;
@@ -156,7 +177,7 @@ namespace XrInterior.ProjectData
 
         // Хорошие положения одного куска расстановки, лучшее первое: не хуже лучшего, умноженного на keep.
         // taken - уже занятые места.
-        private static List<Candidate> Search(Box[][] boxes, float[] area, List<int> groups, List<PlanPoint> room, List<Box> taken, float keep)
+        private static List<Candidate> Search(Box[][] boxes, float[] area, List<int> groups, List<PlanPoint> room, List<Box> taken, List<Box> clear, float keep)
         {
             float minX, maxX, minZ, maxZ;
             PlanGeometry.Bounds(room, out minX, out maxX, out minZ, out maxZ);
@@ -170,6 +191,7 @@ namespace XrInterior.ProjectData
                 xs.Add(b.X0 - Passage); xs.Add(b.X1 + Passage);
                 zs.Add(b.Z0 - Passage); zs.Add(b.Z1 + Passage);
             }
+            foreach (Box b in clear) { xs.Add(b.X0); xs.Add(b.X1); zs.Add(b.Z0); zs.Add(b.Z1); }
             var random = new Random(1);
             var marks = new Dictionary<int, long>();
             foreach (int g in groups) marks[g] = ((long)random.Next() << 32) ^ random.Next();
@@ -195,7 +217,7 @@ namespace XrInterior.ProjectData
                         foreach (int g in near)
                         {
                             left -= area[g];
-                            if (all[g].Z0 + z >= minZ - 0.002f && all[g].Z1 + z <= maxZ + 0.002f && Fits(all[g].Move(x, z), room, taken))
+                            if (all[g].Z0 + z >= minZ - 0.002f && all[g].Z1 + z <= maxZ + 0.002f && Fits(all[g].Move(x, z), room, taken, clear))
                             {
                                 score += area[g];
                                 key ^= marks[g];
@@ -212,7 +234,7 @@ namespace XrInterior.ProjectData
             foreach (Candidate c in best.Values)
             {
                 if (c.Score < bestScore * keep) continue;
-                c.Groups = groups.FindAll(g => Fits(boxes[c.Turn][g].Move(c.X, c.Z), room, taken));
+                c.Groups = groups.FindAll(g => Fits(boxes[c.Turn][g].Move(c.X, c.Z), room, taken, clear));
                 result.Add(c);
             }
             result.Sort((a, b) => b.Score.CompareTo(a.Score));
@@ -230,26 +252,27 @@ namespace XrInterior.ProjectData
             return result;
         }
 
-        private static bool Fits(Box b, List<PlanPoint> room, List<Box> taken)
+        private static bool Fits(Box b, List<PlanPoint> room, List<Box> taken, List<Box> clear)
         {
+            foreach (Box t in clear) if (b.Overlaps(t, -0.002f)) return false;
             foreach (Box t in taken) if (b.Overlaps(t, Passage - 0.002f)) return false;
             return RoomShape.ContainsRect(room, b.X0, b.X1, b.Z0, b.Z1);
         }
 
         // Свободное место - поровну с двух сторон, чтобы вокруг мебели были проходы.
-        private static void Center(Candidate c, Box[] boxes, List<PlanPoint> room, List<Box> taken)
+        private static void Center(Candidate c, Box[] boxes, List<PlanPoint> room, List<Box> taken, List<Box> clear)
         {
-            c.X += (Reach(c, boxes, room, taken, 1f, 0f) - Reach(c, boxes, room, taken, -1f, 0f)) / 2f;
-            c.Z += (Reach(c, boxes, room, taken, 0f, 1f) - Reach(c, boxes, room, taken, 0f, -1f)) / 2f;
+            c.X += (Reach(c, boxes, room, taken, clear, 1f, 0f) - Reach(c, boxes, room, taken, clear, -1f, 0f)) / 2f;
+            c.Z += (Reach(c, boxes, room, taken, clear, 0f, 1f) - Reach(c, boxes, room, taken, clear, 0f, -1f)) / 2f;
         }
 
         // Сколько можно сдвигать весь кусок в одну сторону, пока он не упрётся.
-        private static float Reach(Candidate c, Box[] boxes, List<PlanPoint> room, List<Box> taken, float x, float z)
+        private static float Reach(Candidate c, Box[] boxes, List<PlanPoint> room, List<Box> taken, List<Box> clear, float x, float z)
         {
             const float step = 0.05f;
             for (float d = step; d < 30f; d += step)
                 foreach (int g in c.Groups)
-                    if (!Fits(boxes[g].Move(c.X + x * d, c.Z + z * d), room, taken)) return d - step;
+                    if (!Fits(boxes[g].Move(c.X + x * d, c.Z + z * d), room, taken, clear)) return d - step;
             return 0f;
         }
 

@@ -26,19 +26,26 @@ namespace XrInterior.Mobile.Ar
         private ARRaycastManager _rays;
         private readonly List<ARRaycastHit> _hits = new List<ARRaycastHit>();
         private Transform _stage;
-        private GameObject _rig, _anchor;
+        private GameObject _rig;
+        private Transform _origin;                // начало координат ARCore: через него вносится поправка PoseGuard
+        private readonly PoseGuard _guard = new PoseGuard();
         private ARSession _session;
         private readonly List<FoundPlane> _found = new List<FoundPlane>();
         private ARPlaneManager _planes;
         private AROcclusionManager _occlusion;
         private float _floorY, _floorShift, _elevation;
         private bool _ready, _floorKnown, _occlude;
+        private const float FloorCorrection = 0.10f;
+        private float? _lockedFloor;              // высота, на которой отметили первый угол
         private float _sunIntensity, _brightness = 1f;
         private Color _sunColor, _ambient;
         private bool _lightSaved;
         private Coroutine _start;
+        private readonly ArLog _log = new ArLog();
+        private bool _held;                       // комната отмечена и закреплена
 
         public Camera Camera { get; private set; }
+        public Transform Room { get; private set; }
         public string Status { get; private set; } = "";
         public bool CanPlace { get; private set; }
         public bool IsPlaced { get; private set; }
@@ -57,6 +64,9 @@ namespace XrInterior.Mobile.Ar
             _stage.gameObject.SetActive(false);
             IsPlaced = CanPlace = _ready = _floorKnown = false;
             _floorShift = 0f;
+            if (Room == null) Room = Child("Отмеченная комната", transform).transform;
+            Room.gameObject.SetActive(true);
+            Release();
             SaveLight();
             _start = StartCoroutine(StartSession());
         }
@@ -82,6 +92,9 @@ namespace XrInterior.Mobile.Ar
             if (!again) BuildRig();
             _rig.SetActive(true);
             if (again) _session.Reset();
+            _guard.Reset();
+            _origin.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            _log.Start();
             _ready = true;
         }
 
@@ -96,6 +109,7 @@ namespace XrInterior.Mobile.Ar
             _session.gameObject.AddComponent<ARInputManager>();
 
             GameObject originObject = Child("XR Origin", _rig.transform);
+            _origin = originObject.transform;
             GameObject offset = Child("Camera Offset", originObject.transform);
             GameObject cameraObject = Child("Камера телефона", offset.transform);
 
@@ -110,6 +124,9 @@ namespace XrInterior.Mobile.Ar
             pose.rotationInput = Pose("Поворот", "Quaternion", "deviceRotation", "centerEyeRotation");
             pose.ignoreTrackingState = true;
             var cameraManager = cameraObject.AddComponent<ARCameraManager>();
+            // Unity сам включает автофокус, а Google советует для отслеживания оставлять фокус неподвижным: объектив ездит,
+            // и ARCore ошибается в размерах и теряет место.
+            cameraManager.autoFocusRequested = false;
             cameraManager.requestedLightEstimation = LightEstimation.AmbientIntensity | LightEstimation.AmbientColor;
             cameraManager.frameReceived += MatchLight;
             _occlusion = cameraObject.AddComponent<AROcclusionManager>();
@@ -125,7 +142,6 @@ namespace XrInterior.Mobile.Ar
             _planes = originObject.AddComponent<ARPlaneManager>();
             _planes.requestedDetectionMode = PlaneDetectionMode.Horizontal;
             _rays = originObject.AddComponent<ARRaycastManager>();
-            originObject.AddComponent<ARAnchorManager>();
         }
 
         private static InputActionProperty Pose(string name, string type, string phone, string headset)
@@ -157,7 +173,8 @@ namespace XrInterior.Mobile.Ar
                 _stage.localScale = Vector3.one;
                 _stage.gameObject.SetActive(true);
             }
-            DropAnchor();
+            Release();
+            if (Room != null) Room.gameObject.SetActive(false);
             if (_rig != null) _rig.SetActive(false);
         }
 
@@ -168,6 +185,9 @@ namespace XrInterior.Mobile.Ar
             if (!_ready) return;
             bool tracking = ARSession.state == ARSessionState.SessionTracking;
             ApplyOcclusion();
+            Guard(tracking);
+            Room.position = new Vector3(Room.position.x, _floorY + _floorShift, Room.position.z);
+            _log.Frame(Camera.transform, _guard, Room, _floorY + _floorShift, _planes.trackables.count);
             if (IsPlaced)
             {
                 Status = tracking ? "" : "Телефон потерял место: " + WhyLost();
@@ -177,6 +197,40 @@ namespace XrInterior.Mobile.Ar
             CanPlace = tracking && FindFloor();
             Status = !tracking ? "Медленно поводите телефоном по сторонам. " + WhyLost()
                 : CanPlace ? "" : "Наведите телефон на пол и медленно поводите им.";
+        }
+
+        // ARCore иногда теряет место и «находит» его за несколько метров от настоящего. PoseGuard отменяет такой скачок,
+        // а мы сдвигаем начало координат ARCore: камера остаётся там, где человек стоит на самом деле.
+        private void Guard(bool tracking)
+        {
+            Vector3 p = Camera.transform.localPosition;
+            Quaternion q = Camera.transform.localRotation, s;
+            Turn? sensor = null;
+            if (_log.TryReadSensor(out s)) sensor = new Turn(s.x, s.y, s.z, s.w);
+            _guard.Frame(Time.unscaledTime, tracking, p.x, p.y, p.z, new Turn(q.x, q.y, q.z, q.w), sensor);
+            MoveOrigin();
+        }
+
+        private void MoveOrigin()
+        {
+            _origin.SetPositionAndRotation(new Vector3(_guard.X, _guard.Y, _guard.Z), Quaternion.Euler(0f, _guard.Yaw, 0f));
+        }
+
+        public bool Doubt { get { return _ready && _guard.Doubt; } }
+
+        public void Settle(Vector3 aimed, Vector3 real)
+        {
+            Vector3 d = Room.TransformVector(real - aimed);
+            _guard.Settle(d.x, d.z);
+            MoveOrigin();
+        }
+
+        public void TurnAround(Vector3 pivot, Vector3 aimed, Vector3 real)
+        {
+            Vector3 a = aimed - pivot, b = real - pivot, p = Room.TransformPoint(pivot);
+            float degrees = (Mathf.Atan2(b.x, b.z) - Mathf.Atan2(a.x, a.z)) * Mathf.Rad2Deg;
+            _guard.TurnAround(p.x, p.z, Mathf.DeltaAngle(0f, degrees));
+            MoveOrigin();
         }
 
         // Плоскости, которые ARCore нашёл и всё время уточняет. Пол выбирает FloorPick.
@@ -192,13 +246,15 @@ namespace XrInterior.Mobile.Ar
         private bool FindFloor()
         {
             float y;
+            if (_lockedFloor.HasValue) { if (_held) CorrectFloor(); return true; }
             if (FloorFromPlanes(out y)) { _floorY = y; _floorKnown = true; return true; }
             if (_floorKnown) return true;   // пол уже находили: можно поднять телефон и нажать кнопку
             var center = new Vector2(Screen.width / 2f, Screen.height / 2f);
             if (!_rays.Raycast(center, _hits, TrackableType.PlaneWithinPolygon | TrackableType.PlaneEstimated)) return false;
             foreach (ARRaycastHit hit in _hits)
             {
-                if (Camera.transform.position.y - hit.pose.position.y < FloorPick.MinBelowPhone) continue;
+                float below = Camera.transform.position.y - hit.pose.position.y;
+                if (below < FloorPick.MinBelowPhone || below > FloorPick.MaxBelowPhone) continue;
                 _floorY = hit.pose.position.y;
                 _floorKnown = true;
                 return true;
@@ -206,13 +262,24 @@ namespace XrInterior.Mobile.Ar
             return false;
         }
 
-        // Первые секунды высота пола известна грубо, потом ARCore её уточняет. Комната плавно идёт за уточнением.
-        // Вниз верим больше, чем вверх: сначала за пол часто принимают кровать или ковёр.
-        private void FollowFloor()
+        // Все углы отмечаются на одном и том же полу. Если высота меняется между углами, крестик попадает
+        // в разные места, и комната получается перекошенной. Поэтому с первого угла высота заперта.
+        public void LockFloor() { if (!_lockedFloor.HasValue) _lockedFloor = _floorY; }
+
+        // Комната уже стоит: ARCore может уточнить пол на несколько сантиметров, но не перескочить на стол или под пол.
+        // Большую ошибку человек исправляет сам кнопками «Пол выше» и «Пол ниже».
+        private void CorrectFloor()
         {
             float y;
-            if (FloorFromPlanes(out y) && y > _floorY - 1f && y < _floorY + 0.15f)
-                _floorY = Mathf.MoveTowards(_floorY, y, 0.3f * Time.deltaTime);
+            if (FloorFromPlanes(out y) && Mathf.Abs(y - _lockedFloor.Value) <= FloorCorrection)
+                _floorY = Mathf.MoveTowards(_floorY, y, 0.05f * Time.deltaTime);
+        }
+
+        private void FollowFloor()
+        {
+            LockFloor();
+            CorrectFloor();
+            if (_stage.parent == Room) return;   // высоту держит Room
             Vector3 p = _stage.position;
             p.y = _floorY + _floorShift - _elevation;
             _stage.position = p;
@@ -233,8 +300,22 @@ namespace XrInterior.Mobile.Ar
             if (ray.direction.y > -0.05f) return false;   // смотрим почти горизонтально, точность плохая
             float distance = (_floorY + _floorShift - ray.origin.y) / ray.direction.y;
             if (distance <= 0f || distance > 12f) return false;
-            point = ray.GetPoint(distance);
+            point = Room.InverseTransformPoint(ray.GetPoint(distance));
+            point.y = 0f;
             return true;
+        }
+
+        // ---------- отмеченная комната ----------
+
+        // Комната просто стоит на месте. Якоря ARCore здесь не помогают: когда он теряет место, якорь не двигается,
+        // а прыгает сам телефон (видно в записи с Xiaomi 15T от 29 декабря). За этим следит Guard.
+        public void Hold() { _held = true; }
+
+        public void Release()
+        {
+            _held = false;
+            _lockedFloor = null;
+            if (Room != null) Room.SetPositionAndRotation(new Vector3(0f, _floorY + _floorShift, 0f), Quaternion.identity);
         }
 
         // ---------- настоящие предметы впереди виртуальных ----------
@@ -252,8 +333,13 @@ namespace XrInterior.Mobile.Ar
 
         private void ApplyOcclusion()
         {
-            EnvironmentDepthMode mode = _occlude && CanOcclude ? EnvironmentDepthMode.Best : EnvironmentDepthMode.Disabled;
-            if (_occlusion.requestedEnvironmentDepthMode != mode) _occlusion.requestedEnvironmentDepthMode = mode;
+            if (_occlusion == null) return;
+            // Глубину включаем один раз и больше не выключаем: ARCore падает вместе с приложением, если выключить её на ходу
+            // (Xiaomi 15T, 29 декабря, 18:59). Когда она не нужна, просто не показываем.
+            if (_occlude && CanOcclude && _occlusion.requestedEnvironmentDepthMode == EnvironmentDepthMode.Disabled)
+                _occlusion.requestedEnvironmentDepthMode = EnvironmentDepthMode.Best;
+            OcclusionPreferenceMode show = _occlude ? OcclusionPreferenceMode.PreferEnvironmentOcclusion : OcclusionPreferenceMode.NoOcclusion;
+            if (_occlusion.requestedOcclusionPreferenceMode != show) _occlusion.requestedOcclusionPreferenceMode = show;
         }
 
         // ---------- свет как в настоящей комнате ----------
@@ -327,21 +413,25 @@ namespace XrInterior.Mobile.Ar
         {
             if (!CanPlace || _stage == null) return;
             Quaternion rotation = Quaternion.Euler(0f, ViewYaw, 0f);
-            PlaceAt(Feet - rotation * new Vector3(stand.x, 0f, stand.z), ViewYaw, stand.y);
+            Vector3 origin = Feet - rotation * new Vector3(stand.x, 0f, stand.z);
+            _elevation = stand.y;
+            _stage.SetParent(null, false);
+            _stage.SetPositionAndRotation(new Vector3(origin.x, _floorY + _floorShift - _elevation, origin.z), rotation);
+            Shown();
         }
 
         public void PlaceAt(Vector3 position, float yaw, float elevation)
         {
             if (_stage == null || (!CanPlace && !IsPlaced)) return;
-            DropAnchor();
-            _anchor = new GameObject("Место комнаты");
-            _anchor.transform.SetPositionAndRotation(Feet, Quaternion.identity);
-            // Якорь: ARCore сам поправляет это место, когда уточняет карту комнаты.
-            _anchor.AddComponent<ARAnchor>().destroyOnRemoval = false;
-
             _elevation = elevation;
-            _stage.SetPositionAndRotation(new Vector3(position.x, _floorY + _floorShift - elevation, position.z), Quaternion.Euler(0f, yaw, 0f));
-            _stage.SetParent(_anchor.transform, true);
+            _stage.SetParent(Room, false);
+            _stage.localPosition = new Vector3(position.x, -elevation, position.z);
+            _stage.localRotation = Quaternion.Euler(0f, yaw, 0f);
+            Shown();
+        }
+
+        private void Shown()
+        {
             _stage.gameObject.SetActive(true);
             IsPlaced = true;
             Status = "";
@@ -350,8 +440,9 @@ namespace XrInterior.Mobile.Ar
         public void Lift()
         {
             IsPlaced = false;
-            DropAnchor();
-            if (_stage != null) _stage.gameObject.SetActive(false);
+            if (_stage == null) return;
+            _stage.SetParent(null, true);
+            _stage.gameObject.SetActive(false);
         }
 
         public void StepTo(Vector3 point)
@@ -364,18 +455,20 @@ namespace XrInterior.Mobile.Ar
 
         public void Nudge(Vector2 rotate, Vector2 pan)
         {
-            if (!IsPlaced) return;
-            if (Mathf.Abs(rotate.x) > 0f) _stage.RotateAround(Camera.transform.position, Vector3.up, rotate.x * TurnPerScreen);
-            if (pan != Vector2.zero)
-                _stage.position += Quaternion.Euler(0f, ViewYaw, 0f) * new Vector3(pan.x, 0f, pan.y) * MetersPerScreen;
-        }
-
-        private void DropAnchor()
-        {
-            if (_anchor == null) return;
-            if (_stage != null && _stage.parent == _anchor.transform) _stage.SetParent(null, true);
-            Destroy(_anchor);
-            _anchor = null;
+            if (rotate.x == 0f && pan == Vector2.zero) return;
+            float turn = rotate.x * TurnPerScreen;
+            Vector3 move = Quaternion.Euler(0f, ViewYaw, 0f) * new Vector3(pan.x, 0f, pan.y) * MetersPerScreen;
+            if (IsPlaced && _stage.parent != Room)
+            {
+                _stage.RotateAround(Camera.transform.position, Vector3.up, turn);
+                _stage.position += move;
+            }
+            else if (_held)
+            {
+                Room.RotateAround(Camera.transform.position, Vector3.up, turn);
+                Room.position += move;
+            }
+            _guard.ForgetHome();
         }
     }
 }

@@ -323,7 +323,7 @@ namespace XrInterior.Mobile
             RefreshBars();
         }
 
-        private string ArState() { return _ar.Status + "|" + _ar.CanPlace + "|" + _ar.IsPlaced + "|" + _ar.CanOcclude + "|" + _step + _corners.Count + (_job != null); }
+        private string ArState() { return _ar.Status + "|" + _ar.CanPlace + "|" + _ar.IsPlaced + "|" + _ar.CanOcclude + "|" + _ar.Doubt + "|" + _step + _corners.Count + (_job != null); }
 
         private void FitCamera()
         {
@@ -366,9 +366,12 @@ namespace XrInterior.Mobile
             if (_inAr)
             {
                 if (_arShown != ArState()) RefreshBars();
+                UpdateFix();
                 UpdateAlign();
                 UpdateJob();
-                if (!_ar.IsPlaced) return;
+                UpdateOutline();
+                if (_moveRoom) _ar.Nudge(_gestures.Rotate, _gestures.Pan);
+                if (!_ar.IsPlaced || _fixing) return;
                 _view.UpdateCutaway(Vector3.zero, false);
                 if (_adjusting) _ar.Nudge(_gestures.Rotate, _gestures.Pan);
                 else if (_gestures.Tapped) Tap(_gestures.TapPosition);
@@ -461,7 +464,9 @@ namespace XrInterior.Mobile
             _arShown = ArState();
             if (_ar.Status.Length > 0) MobileUi.Label(_bottom, _ar.Status, 36, MobileUi.Accent, FontStyle.Normal, TextAnchor.MiddleCenter);
             _live = null;
-            if (_step != Step.None) { FillAlignBar(); FillPopup(); return; }
+            if (_step != Step.None || _fixing) { FillAlignBar(); FillPopup(); return; }
+            if (_ar.Doubt && _room != null && _ar.IsPlaced)
+                MobileUi.Button(_bottom, "Телефон терял место. Мебель съехала? Вернуть", StartFix, true);
             if (!string.IsNullOrEmpty(_alignMessage) && !_ar.IsPlaced)
                 MobileUi.Label(_bottom, _alignMessage, 34, MobileUi.Accent, FontStyle.Normal, TextAnchor.MiddleCenter);
             if (_ar.CanPlace && !_ar.IsPlaced && _job == null)
@@ -469,6 +474,7 @@ namespace XrInterior.Mobile
                 RectTransform place = MobileUi.Row(_bottom);
                 MobileUi.Button(place, "Под мою комнату", () => StartAlign(true), true);
                 MobileUi.Button(place, "Войти внутрь", StandInRoom);
+                MobileUi.Button(_bottom, "Проверить точность телефона", StartCheck);
             }
             if (_room != null && _ar.IsPlaced) FillRoomRows();
             if (_adjusting && _ar.IsPlaced) FillAdjustRows();

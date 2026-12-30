@@ -265,7 +265,7 @@ namespace XrInterior.Mobile
         }
 
         // Полупрозрачный цвет: свой шейдер из Resources, он всегда попадает в сборку.
-        private void Paint(GameObject go, Color color)
+        public void Paint(GameObject go, Color color)
         {
             Material m;
             if (!_transparent.TryGetValue(color, out m))

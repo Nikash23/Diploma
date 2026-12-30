@@ -21,6 +21,38 @@ namespace XrInterior.ProjectData.Tests
 
         private static float Area(IEnumerable<WallPiece> pieces) { return pieces.Sum(p => p.Width * p.Height); }
 
+        // Обе комнаты отмечены на телефоне 29 декабря. Четвёртый угол закрыт мебелью, контур уезжал с верных углов на 13-27 см.
+        [Test]
+        public void RealRoom_OutlineGoesThroughMarkedCorners_HiddenCornerIsIgnored()
+        {
+            var rooms = new[]
+            {
+                new[] { new PlanPoint(-1.593f, 1.671f), new PlanPoint(1.474f, 2.701f), new PlanPoint(2.424f, -0.499f), new PlanPoint(-0.725f, -1.820f) },
+                new[] { new PlanPoint(-2.423f, -0.557f), new PlanPoint(-1.329f, 2.442f), new PlanPoint(1.808f, 1.278f), new PlanPoint(1.134f, -2.130f) }
+            };
+            foreach (PlanPoint[] marked in rooms)
+            {
+                int wrong;
+                float miss;
+                System.Collections.Generic.List<PlanPoint> shape = RoomShape.Tidy(marked, out wrong, out miss);
+                Assert.AreEqual(3, wrong);
+                Assert.Greater(miss, 0.2f);
+                for (int i = 0; i < 3; i++) Assert.Less(PlanGeometry.Dist(marked[i].X, marked[i].Z, shape[i].X, shape[i].Z), 0.05f, "угол " + i);
+                float ax = shape[1].X - shape[0].X, az = shape[1].Z - shape[0].Z, bx = shape[3].X - shape[0].X, bz = shape[3].Z - shape[0].Z;
+                Assert.AreEqual(0f, ax * bx + az * bz, 0.01f, "прямой угол");
+            }
+        }
+
+        // Все углы отмечены с обычной ошибкой в несколько сантиметров: верим всем.
+        [Test]
+        public void SmallErrors_NoCornerIsBlamed()
+        {
+            int wrong;
+            float miss;
+            RoomShape.Tidy(new[] { new PlanPoint(0.03f, -0.02f), new PlanPoint(4f, 0.04f), new PlanPoint(3.96f, 3f), new PlanPoint(-0.02f, 3.03f) }, out wrong, out miss);
+            Assert.AreEqual(-1, wrong);
+        }
+
         [Test]
         public void SolidWall_IsOnePiece_WithClosedCorners()
         {
@@ -199,6 +231,11 @@ namespace XrInterior.ProjectData.Tests
             Assert.IsTrue(FloorPick.TryChoose(planes, 0f, out y));
             Assert.AreEqual(-1.4f, y, 0.001f);
             Assert.IsFalse(FloorPick.TryChoose(new List<FoundPlane> { planes[0] }, 0f, out y));
+
+            // Случай с кухни: ложный пол в 2.48 м под телефоном был больше настоящего.
+            planes.Add(new FoundPlane(-2.48f, 5f));
+            Assert.IsTrue(FloorPick.TryChoose(planes, 0f, out y));
+            Assert.AreEqual(-1.4f, y, 0.001f);
         }
 
         private static List<FloorItem> Desks()
@@ -393,6 +430,18 @@ namespace XrInterior.ProjectData.Tests
             StringAssert.Contains("подряд", RoomShape.Problem(Points(0, 0, 4, 3, 4, 0, 0, 3)));
             Assert.IsNotNull(RoomShape.Problem(Points(0, 0, 1, 0)));
             Assert.AreEqual(0, RoomFit.Find(Desks(), 0f, Points(0, 0, 4, 3, 4, 0, 0, 3)).Count);
+        }
+
+        [Test]
+        public void Shape_Tidy_StaysInPlace()
+        {
+            List<PlanPoint> crooked = Points(0.03f, -0.04f, 7.02f, 0.03f, 6.96f, 3.05f, 3.04f, 2.95f, 2.97f, 7.04f, -0.05f, 6.97f)
+                .Select(p => RoomAlignment.Rotate(p, 40f)).ToList();
+            List<PlanPoint> tidy = RoomShape.Tidy(crooked);
+            Assert.AreEqual(6, tidy.Count);
+            for (int i = 0; i < 6; i++) Assert.Less(PlanGeometry.Dist(tidy[i].X, tidy[i].Z, crooked[i].X, crooked[i].Z), 0.1f);
+            List<PlanPoint> again = RoomShape.Tidy(tidy);
+            for (int i = 0; i < 6; i++) Near(tidy[i].X, tidy[i].Z, again[i]);
         }
     }
 }

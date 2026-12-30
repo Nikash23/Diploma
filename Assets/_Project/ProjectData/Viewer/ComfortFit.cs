@@ -4,6 +4,7 @@
 //  2. Начинаем с расстановки проекта: ищем, куда приложить её целым куском, чтобы вошло как можно больше.
 //  3. От двери проверяем проходы. Кто загораживает дорогу - снимаем, начиная с самого вредного.
 //  4. Всё, что не вошло или было снято, пробуем поставить по одному в другое место. Не вышло - не показываем.
+//  Шкафам нужно место спереди и проход к нему, высокое не встаёт перед окнами.
 //  5. Готовое ещё раз проверяет ComfortCheck.
 
 using System;
@@ -34,11 +35,12 @@ namespace XrInterior.ProjectData
         private sealed class Piece
         {
             public List<int> Items = new List<int>();
-            public bool Flat, AgainstWall;
+            public bool Flat, AgainstWall, Tall;
             public float Area;
             public string Kind;
             public int Order { get { return Zones[0].Length > 0 ? 0 : AgainstWall ? 2 : 1; } }
             public Box[][] Solid = new Box[4][], Zones = new Box[4][];
+            public Box[][] Fronts = new Box[4][];   // перед шкафом: не для мебели, но сюда можно отодвинуть кресло
             public Box[] SolidAll = new Box[4], All = new Box[4];
             public PlanPoint[] Back = new PlanPoint[4];   // куда смотрит спинка
         }
@@ -48,7 +50,7 @@ namespace XrInterior.ProjectData
             public Piece Piece;
             public int Turn;
             public float X, Z;
-            public Box[] Solid, Zones;
+            public Box[] Solid, Zones, Fronts;
             public Box All;
         }
 
@@ -60,16 +62,19 @@ namespace XrInterior.ProjectData
             public List<PlanPoint> Room, Inner;   // стены и стены с зазором для мебели
             public FootRect Door;
             public Box DoorBox;
+            public List<FootRect> Windows = new List<FootRect>();
             public PlanPoint DoorCenter;
             public WalkMap Walk;
             public Box Bounds;
         }
 
         /// <summary>
-        /// items и straightYaw - как в RoomFit.Find, corners - углы настоящей комнаты, door - её дверь (DoorSpot.Find).
+        /// items и straightYaw - как в RoomFit.Find, corners - углы настоящей комнаты, door - её дверь (DoorSpot.Find),
+        /// windows - окна (WindowSpot.Find), можно без них.
         /// Лучший вариант первый. Пусто - по правилам не вошёл ни один предмет.
         /// </summary>
-        public static List<ComfortResult> Find(IList<FloorItem> items, float straightYaw, IList<PlanPoint> corners, DoorSpot door, ComfortSettings s)
+        public static List<ComfortResult> Find(IList<FloorItem> items, float straightYaw, IList<PlanPoint> corners, DoorSpot door, ComfortSettings s,
+            IList<WindowSpot> windows = null)
         {
             var result = new List<ComfortResult>();
             if (items.Count == 0 || door == null || RoomShape.Problem(corners) != null) return result;
@@ -84,6 +89,8 @@ namespace XrInterior.ProjectData
             space.DoorBox = Box.Empty;
             foreach (PlanPoint p in spot.Clear) space.DoorBox = space.DoorBox.With(p.X, p.Z);
             space.DoorCenter = RoomAlignment.Rotate(door.Center, roomYaw);
+            if (windows != null)
+                foreach (WindowSpot w in windows) space.Windows.Add(FootRect.FromCorners(w.Clear.ConvertAll(p => RoomAlignment.Rotate(p, roomYaw))));
             space.Walk = new WalkMap(space.Room, spot, s.Grid);
 
             List<Piece> pieces = Pieces(items, straightYaw, s);
@@ -101,7 +108,7 @@ namespace XrInterior.ProjectData
                 Fill(pieces, placed, poses[i], space);
                 if (placed.Count == 0) continue;
                 if (!shown.Add(Look(placed))) continue;
-                ComfortResult r = Finish(items, placed, straightYaw, roomYaw, corners, door, s);
+                ComfortResult r = Finish(items, placed, straightYaw, roomYaw, corners, door, s, windows);
                 if (r != null) result.Add(r);
             }
             // Главное - рабочие места, шкафы и телевизоры только при равенстве.
@@ -137,25 +144,30 @@ namespace XrInterior.ProjectData
                 p.Kind = string.Join("+", kinds);
                 p.Flat = p.Items.Count == 1 && items[p.Items[0]].Flat;
                 p.AgainstWall = p.Items.Count == 1 && items[p.Items[0]].AgainstWall;
+                p.Tall = p.Items.Exists(i => ComfortCheck.BlocksWindow(items[i], s));
                 for (int t = 0; t < 4; t++)
                 {
                     float yaw = straightYaw + 90f * t;
                     var solid = new List<Box>();
                     var zones = new List<Box>();
+                    var fronts = new List<Box>();
                     foreach (int i in p.Items)
                     {
                         FloorItem o = Turn(items[i], yaw);
                         solid.Add(BoxOf(FootRect.Of(o)));
+                        if (o.Opens) fronts.Add(BoxOf(ComfortCheck.FrontZone(o, s)));
                         if (!ComfortCheck.NeedsPull(o, s)) continue;
                         foreach (int k in p.Items)
                             if (items[k].Id == o.Group) zones.Add(BoxOf(ComfortCheck.ChairZone(o, Turn(items[k], yaw), s)));
                     }
                     p.Solid[t] = solid.ToArray();
                     p.Zones[t] = zones.ToArray();
+                    p.Fronts[t] = fronts.ToArray();
                     p.SolidAll[t] = Box.Empty;
                     foreach (Box b in solid) p.SolidAll[t] = p.SolidAll[t].With(b);
                     p.All[t] = p.SolidAll[t];
                     foreach (Box b in zones) p.All[t] = p.All[t].With(b);
+                    foreach (Box b in fronts) p.All[t] = p.All[t].With(b);
                     p.Back[t] = RoomAlignment.Rotate(new PlanPoint(0f, -1f), items[p.Items[0]].Yaw + yaw);
                 }
             }
@@ -189,11 +201,17 @@ namespace XrInterior.ProjectData
                 Box m = b.Move(x, z);
                 if (!RoomShape.ContainsRect(space.Inner, m.X0, m.X1, m.Z0, m.Z1)) return false;
                 if (!p.Flat && HitsDoor(m, space)) return false;
+                if (p.Tall && space.Windows.Exists(w => w.Overlaps(m.Rect(), 0.004f))) return false;
             }
             foreach (Box b in p.Zones[turn])
             {
                 Box m = b.Move(x, z);
                 if (!RoomShape.ContainsRect(space.Room, m.X0, m.X1, m.Z0, m.Z1) || HitsDoor(m, space)) return false;
+            }
+            foreach (Box b in p.Fronts[turn])
+            {
+                Box m = b.Move(x, z);
+                if (!RoomShape.ContainsRect(space.Room, m.X0, m.X1, m.Z0, m.Z1)) return false;
             }
             return !p.AgainstWall || BackToWall(p, turn, x, z, space);
         }
@@ -228,6 +246,12 @@ namespace XrInterior.ProjectData
                     Box m = b.Move(x, z);
                     foreach (Box q in o.Solid) if (m.Overlaps(q)) return false;
                     foreach (Box q in o.Zones) if (m.Overlaps(q)) return false;
+                    foreach (Box q in o.Fronts) if (m.Overlaps(q)) return false;
+                }
+                foreach (Box b in p.Fronts[turn])
+                {
+                    Box m = b.Move(x, z);
+                    foreach (Box q in o.Solid) if (m.Overlaps(q)) return false;
                 }
                 foreach (Box b in p.Zones[turn])
                 {
@@ -244,7 +268,8 @@ namespace XrInterior.ProjectData
             return new Placed
             {
                 Piece = p, Turn = turn, X = x, Z = z, All = p.All[turn].Move(x, z),
-                Solid = Array.ConvertAll(p.Solid[turn], b => b.Move(x, z)), Zones = Array.ConvertAll(p.Zones[turn], b => b.Move(x, z))
+                Solid = Array.ConvertAll(p.Solid[turn], b => b.Move(x, z)), Zones = Array.ConvertAll(p.Zones[turn], b => b.Move(x, z)),
+                Fronts = Array.ConvertAll(p.Fronts[turn], b => b.Move(x, z))
             };
         }
 
@@ -333,6 +358,7 @@ namespace XrInterior.ProjectData
         private static bool CanReach(Placed p, Space space)
         {
             foreach (Box b in p.Zones) if (!space.Walk.Reached(b.Rect(), space.S.Passage / 2f)) return false;
+            foreach (Box b in p.Fronts) if (!space.Walk.Reached(b.Rect(), space.S.Passage / 2f)) return false;
             return true;
         }
 
@@ -481,7 +507,7 @@ namespace XrInterior.ProjectData
 
         // Большинство предметов стоят, как в проекте, одним куском: его положение и берём за общее, остальные записываем в Moved.
         private static ComfortResult Finish(IList<FloorItem> items, List<Placed> placed, float straightYaw, float roomYaw,
-            IList<PlanPoint> corners, DoorSpot door, ComfortSettings s)
+            IList<PlanPoint> corners, DoorSpot door, ComfortSettings s, IList<WindowSpot> windows)
         {
             while (placed.Count > 0)
             {
@@ -503,7 +529,7 @@ namespace XrInterior.ProjectData
                         fit.Moved[o.Id] = new ItemPlace { X = q.X, Z = q.Z, Yaw = o.Yaw + yaw - fit.Yaw };
                     }
                 }
-                ComfortReport report = ComfortCheck.Check(corners, door, ComfortCheck.InRoom(items, fit), s);
+                ComfortReport report = ComfortCheck.Check(corners, door, ComfortCheck.InRoom(items, fit), s, windows);
                 if (report.Problems.Count == 0) return new ComfortResult { Fit = fit, Report = report };
                 // Сюда попадаем, только если две проверки разошлись: нарушителя не показываем.
                 if (placed.RemoveAll(p => p.Piece.Items.Exists(i => report.Bad.Contains(items[i].Id))) == 0) return null;
