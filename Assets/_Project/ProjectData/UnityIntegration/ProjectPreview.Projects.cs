@@ -20,7 +20,7 @@ namespace XrInterior.ProjectData.UnityIntegration
     {
         private enum NewSource { Template, Scan, Bim }
         private bool _wizardNewScan = true;
-        private enum KeyboardTarget { None, NewName, Rename, Search }
+        private enum KeyboardTarget { None, NewName, Rename, Search, ItemSearch }
         private enum WizardStep { Name, Source, Template, Size, Scan, Bim }
 
         // Список проектов читается с диска целиком, поэтому не на каждую перерисовку меню (10 раз в секунду),
@@ -565,8 +565,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         // Экран с полем и клавиатурой: поиск и переименование.
         private void AddKeyboardScreen(MenuModel menu)
         {
-            bool search = _kbTarget == KeyboardTarget.Search;
-            menu.Title = search ? "Поиск проектов" : "Переименовать проект";
+            bool search = _kbTarget != KeyboardTarget.Rename;
+            menu.Title = _kbTarget == KeyboardTarget.ItemSearch ? "Поиск мебели" : search ? "Поиск проектов" : "Переименовать проект";
             menu.Body.Add(MenuBlock.Field(_kbText + "|", true, search ? "search" : "edit"));
             var keys = new List<MenuBlock>();
             AddKeys(keys);
@@ -619,6 +619,12 @@ namespace XrInterior.ProjectData.UnityIntegration
             string text = _kbText.Trim();
             KeyboardTarget target = _kbTarget;
             _kbTarget = KeyboardTarget.None;
+            if (target == KeyboardTarget.ItemSearch)
+            {
+                _itemSearch = text;
+                _catalogCategory = null;   // ищем во всём каталоге
+                return;
+            }
             if (target == KeyboardTarget.Search)
             {
                 _search = text;

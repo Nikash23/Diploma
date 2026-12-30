@@ -330,7 +330,6 @@ namespace XrInterior.ProjectData.UnityIntegration
                 _catalog = null;
                 Debug.LogWarning("Каталог не загружен: " + ex.Message);
             }
-            BuildCategories();
 
             if (_projects != null)
             {
@@ -385,7 +384,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             _commands = new CommandService(_projects);
             _selection.Clear();
-            _tools = _catalog != null ? new EditorTools(_projects, _commands, _catalog) : null;
+            _tools = _catalog != null ? new EditorTools(_projects, _commands, _catalog, _snapSteps) : null;
             ApplyReality();
             _projects.ProjectChanged += Rebuild;
         }
@@ -898,10 +897,8 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private readonly Queue<Action> _pending = new Queue<Action>();
         private UiState _ui = new UiState();
-        private readonly List<CategoryUi> _categories = new List<CategoryUi>();
-        private int _categoryIndex;
         private bool _wallsAll;
-        private readonly HashSet<string> _closed = new HashSet<string> { "room", "reality", "exchange" };
+        private readonly HashSet<string> _closed = new HashSet<string> { "room", "reality", "exchange", "snap" };
         private Vector2 _scroll;
         private GUIStyle _label, _statusLabel, _button, _rowButton, _header, _swatchDark, _swatchLight, _toggle;
 
@@ -919,18 +916,6 @@ namespace XrInterior.ProjectData.UnityIntegration
             public string Name;
             public int Objects;
             public bool Active;
-        }
-
-        private sealed class ItemUi
-        {
-            public string Id;
-            public string Name;
-        }
-
-        private sealed class CategoryUi
-        {
-            public string Name;
-            public List<ItemUi> Items = new List<ItemUi>();
         }
 
         // Снимок состояния для OnGUI. Меняется только в Update, поэтому меню не «ломается» посреди отрисовки.
@@ -962,21 +947,6 @@ namespace XrInterior.ProjectData.UnityIntegration
             public List<SwatchUi> Swatches = new List<SwatchUi>();
             public List<VariantUi> Variants = new List<VariantUi>();
             public string ActiveVariantName = "";
-        }
-
-        private void BuildCategories()
-        {
-            _categories.Clear();
-            if (_catalog == null) return;
-            foreach (CatalogCategory c in _catalog.GetCategories())
-            {
-                var ui = new CategoryUi { Name = c.Name };
-                foreach (CatalogItem item in _catalog.Search(null, c.Id))
-                    if (item.Id != StructureRules.InnerWallCatalogId)   // только из скана; вручную - «Добавить перегородку»
-                    ui.Items.Add(new ItemUi { Id = item.Id, Name = item.Name });
-                if (ui.Items.Count > 0) _categories.Add(ui);
-            }
-            if (_categoryIndex >= _categories.Count) _categoryIndex = 0;
         }
 
         private string MaterialText(Project p, string targetId, string slot)
@@ -1164,7 +1134,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         /// <summary>Открытая вкладка меню.</summary>
         public string Tab { get { return _tab; } }
 
-        /// <summary>Открыть вкладку меню (edit, add, layers, measure, variants, project).</summary>
+        /// <summary>Открыть вкладку меню (edit, add, materials, layers, groups, variants, measure, project).</summary>
         public void OpenTab(string tab)
         {
             if (string.IsNullOrEmpty(tab)) return;
@@ -1185,9 +1155,6 @@ namespace XrInterior.ProjectData.UnityIntegration
         private MenuModel BuildMenu(UiState ui)
         {
             var menu = new MenuModel();
-            List<MenuBlock> top = menu.Top;
-            List<MenuBlock> body = menu.Body;
-
             // Экраны проектов - отдельная широкая панель. Нет открытого проекта (например, его удалили) - показываем их же.
             if (!ui.HasProject || _tab == TabProjects)
             {
@@ -1195,258 +1162,15 @@ namespace XrInterior.ProjectData.UnityIntegration
                 return menu;
             }
 
-            menu.Page = _tab;
-            string variant = ui.ActiveVariantName.Length > 0 ? " · " + ui.ActiveVariantName : "";
-            top.Add(MenuBlock.Label(ui.Title + variant + SaveMark() + "   (стен " + ui.Walls + ", предметов " + ui.Objects + ")"));
-            top.Add(MenuBlock.Label(EditorVersion + (mixedReality ? " · MR" : " · VR")
-                + (_tools != null && _tools.BlockOnReality ? " · ЗАПРЕТ реальности ВКЛ" : " · реальность: только красным")));
-            top.Add(MenuBlock.Status("» " + _status).As(MenuTone.Message));
-            if (mixedReality && RoomBinding != null && !RoomBinding.Bound)
-                top.Add(MenuBlock.Status("Привязка к комнате: " + RoomBinding.Status).As(MenuTone.Warning));
-            if (ConfirmPending)
+            if (_kbTarget == KeyboardTarget.ItemSearch)
             {
-                top.Add(MenuBlock.Status("Внимание: " + _confirmText).As(MenuTone.Warning));
-                top.Add(MenuBlock.Row(
-                    MenuBlock.Button("Оставить здесь", KeepHere),
-                    MenuBlock.Button("Вернуть", PutBack)));
+                menu.Wide = true;
+                menu.Page = "item-search";
+                AddKeyboardScreen(menu);
+                return menu;
             }
-            if (_measure.Active)
-                top.Add(MenuBlock.Status("Измерение: " + (_measure.Last != null ? _measure.Last.Describe() + ". " : "") + _measure.Hint()));
-            top.Add(MenuBlock.ColorLine(ui.SelectionColor, "Выбрано: " + ui.SelectionLabel
-                + (ui.Kind != SelectionKind.None ? " - " + ui.SelectionMaterialText : ""), () => OpenTab(TabEdit)));
-            top.Add(MenuBlock.Row(
-                MenuBlock.Button("Отменить", UndoAction, ui.CanUndo).WithIcon("undo"),
-                MenuBlock.Button("Повторить", RedoAction, ui.CanRedo).WithIcon("redo")));
-            top.Add(MenuBlock.Row(TabButton(TabProjects, "Проекты", "open"), TabButton(TabEdit, "Правка", "select"), TabButton(TabAdd, "Добавить", "catalog"), TabButton(TabLayers, "Слои", "layers")));
-            top.Add(MenuBlock.Row(TabButton(TabMeasure, "Измерить", "measure"), TabButton(TabVariants, "Варианты", "variants"), TabButton(TabProject, "Ещё", "settings")));
-
-            switch (_tab)
-            {
-                case TabAdd:
-                    AddAddSection(body, ui);
-                    break;
-
-                case TabLayers:
-                    AddLayersSection(body, ui);
-                    break;
-
-                case TabMeasure:
-                    AddMeasureSection(body);
-                    break;
-
-                case TabVariants:
-                    AddVariantsSection(body, ui);
-                    break;
-
-                case TabProject:
-                    body.Add(Title("Сохранение"));
-                    body.Add(MenuBlock.Button("Сохранить и открыть заново", ReopenFromDisk).WithIcon("save"));
-                    if (ui.CanUndo) body.Add(MenuBlock.Label("Последнее действие: " + ui.UndoName + ". Действий в истории: " + ui.UndoCount + "."));
-
-                    body.Add(MenuBlock.Space());
-                    if (AddHeader(body, "mr", "Режим MR"))
-                        AddMixedRealitySection(body);
-                    if (AddHeader(body, "scan", "Помещение по скану"))
-                        AddScanSection(body);
-                    if (AddHeader(body, "columns", "Колонны"))
-                        AddColumnsSection(body);
-                    if (AddHeader(body, "room", "Потолок"))
-                        AddRoomSection(body);
-                    if (AddHeader(body, "exchange", "Обмен с телефоном (Android)"))
-                        AddExchangeSection(body);
-                    // «Реальный стол» - имитация для проверки без шлема: только в редакторе и только пока A не подключила
-                    // настоящую проверку реальности (ExternalReality). В шлеме заглушку не показываем.
-                    if (Application.isEditor && ExternalReality == null && AddHeader(body, "reality", "Имитация реального стола (только в редакторе)"))
-                    {
-                        body.Add(MenuBlock.Button(_fakeReality ? "Убрать «реальный стол»" : "Показать «реальный стол»", ToggleReality));
-                        body.Add(MenuBlock.Label("Предмет, который пересекается с «реальным столом», становится красным (как и при пересечении со стеной или другим предметом)."));
-                    }
-                    break;
-
-                default:   // «Правка»: выбор и действия с выбранным
-                    body.Add(Title("Выбрать"));
-                    body.Add(MenuBlock.Row(
-                        MenuBlock.Button("← Предмет", () => SelectCycle(SelectionKind.Object, -1)),
-                        MenuBlock.Button("Предмет →", () => SelectCycle(SelectionKind.Object, 1))));
-                    body.Add(MenuBlock.Row(
-                        MenuBlock.Button("← Стена", () => SelectCycle(SelectionKind.Wall, -1)),
-                        MenuBlock.Button("Стена →", () => SelectCycle(SelectionKind.Wall, 1))));
-                    body.Add(MenuBlock.Row(
-                        MenuBlock.Button("Пол", SelectFloor, ui.HasRoom),
-                        MenuBlock.Button("Потолок", SelectCeiling, ui.HasRoom),
-                        MenuBlock.Button("Снять выбор", _selection.Clear, ui.Kind != SelectionKind.None)));
-                    if (ui.HasRoom)
-                    {
-                        body.Add(MenuBlock.ColorLine(ui.FloorColor, "Пол: " + ui.FloorText, SelectFloor));
-                        body.Add(MenuBlock.ColorLine(ui.CeilingColor, "Потолок: " + ui.CeilingText, SelectCeiling));
-                    }
-                    body.Add(MenuBlock.Space());
-                    body.Add(Title(ui.Kind == SelectionKind.None ? "Выбранный элемент" : "Выбрано: " + ui.SelectionLabel));
-                    AddSelectedSection(body, ui);
-                    break;
-            }
-
+            BuildEditorScreen(menu, ui);
             return menu;
-        }
-
-        private void AddSelectedSection(List<MenuBlock> m, UiState ui)
-        {
-            if (ui.Kind == SelectionKind.None)
-            {
-                m.Add(MenuBlock.Label("Выберите предмет, стену, пол или потолок: кнопками выше или (в VR) лучом контроллера."));
-                return;
-            }
-
-            if (ui.Kind == SelectionKind.Object && AddFixedSection(m)) return;   // колонна или закреплённый предмет
-
-            bool mainWall = ui.Kind == SelectionKind.Wall && ui.WallIsMain;
-            if (mainWall)
-            {
-                m.Add(MenuBlock.Label("Основную стену комнаты двигать, крутить и удалять нельзя. Можно покрасить и добавить окно или дверь."));
-                m.Add(MenuBlock.Row(
-                    MenuBlock.Button("Добавить окно", () => AddOpeningToSelected(OpeningType.Window)),
-                    MenuBlock.Button("Добавить дверь", () => AddOpeningToSelected(OpeningType.Door))));
-            }
-
-            bool movable = (ui.Kind == SelectionKind.Object || ui.Kind == SelectionKind.Wall) && !mainWall;
-            if (movable)
-            {
-                if (ui.IsWallItem)
-                {
-                    m.Add(MenuBlock.Label("Предмет на стене: вдоль стены и по высоте, шаг 0,25 м."));
-                    m.Add(MenuBlock.Row(
-                        MenuBlock.Button("← вдоль стены", () => SlideSelected(-EditorTools.MoveStep)),
-                        MenuBlock.Button("вдоль стены →", () => SlideSelected(EditorTools.MoveStep))));
-                    m.Add(MenuBlock.Row(
-                        MenuBlock.Button("↑ выше", () => RaiseSelected(EditorTools.MoveStep)),
-                        MenuBlock.Button("↓ ниже", () => RaiseSelected(-EditorTools.MoveStep))));
-                }
-                else
-                {
-                    m.Add(MenuBlock.Label("Сдвиг на 0,25 м:"));
-                    m.Add(MenuBlock.Row(
-                        MenuBlock.Button("← влево", () => MoveSelected(-EditorTools.MoveStep, 0f)),
-                        MenuBlock.Button("вправо →", () => MoveSelected(EditorTools.MoveStep, 0f))));
-                    m.Add(MenuBlock.Row(
-                        MenuBlock.Button("↑ вперёд", () => MoveSelected(0f, EditorTools.MoveStep)),
-                        MenuBlock.Button("↓ назад", () => MoveSelected(0f, -EditorTools.MoveStep))));
-                }
-
-                if (ui.Kind == SelectionKind.Wall)
-                {
-                    m.Add(MenuBlock.Label("Размер стены (длина меняется с конца стены):"));
-                    m.Add(MenuBlock.Row(
-                        MenuBlock.Button("Длиннее +0,25 м", () => ResizeSelected(EditorTools.LengthStep, 0f)),
-                        MenuBlock.Button("Короче -0,25 м", () => ResizeSelected(-EditorTools.LengthStep, 0f))));
-                    m.Add(MenuBlock.Row(
-                        MenuBlock.Button("Толще +0,05 м", () => ResizeSelected(0f, EditorTools.ThicknessStep)),
-                        MenuBlock.Button("Тоньше -0,05 м", () => ResizeSelected(0f, -EditorTools.ThicknessStep))));
-                    m.Add(MenuBlock.Row(
-                        MenuBlock.Button("Повернуть -90°", () => RotateSelected(-EditorTools.WallRotationStep)),
-                        MenuBlock.Button("Повернуть +90°", () => RotateSelected(EditorTools.WallRotationStep))));
-                    m.Add(MenuBlock.Row(
-                        MenuBlock.Button("Добавить окно", () => AddOpeningToSelected(OpeningType.Window)),
-                        MenuBlock.Button("Добавить дверь", () => AddOpeningToSelected(OpeningType.Door))));
-                }
-                else if (!ui.IsWallItem)
-                {
-                    m.Add(MenuBlock.Row(
-                        MenuBlock.Button("Повернуть -15°", () => RotateSelected(-15f)),
-                        MenuBlock.Button("Повернуть +15°", () => RotateSelected(15f))));
-                }
-
-                if (ui.Kind == SelectionKind.Object)
-                {
-                    m.Add(MenuBlock.Row(
-                        MenuBlock.Button("Дублировать", DuplicateSelected).WithIcon("duplicate"),
-                        MenuBlock.Button("Удалить", DeleteSelected).As(MenuTone.Danger, "delete")));
-                    string lockId = _selection.SelectedId;
-                    m.Add(MenuBlock.Button("Закрепить на месте", () => SetObjectLocked(lockId, true)));
-                }
-                else
-                {
-                    m.Add(MenuBlock.Row(MenuBlock.Button("Удалить", DeleteSelected).As(MenuTone.Danger, "delete")));
-                }
-            }
-
-            // Материал выбранного: цветные кнопки только из допустимых для этого элемента.
-            m.Add(MenuBlock.Space());
-            if (ui.Swatches.Count == 0)
-            {
-                m.Add(MenuBlock.Label("Для этого элемента материал менять нельзя (в каталоге нет допустимых)."));
-                return;
-            }
-
-            m.Add(MenuBlock.Label("Сменить " + ui.MaterialTitle + " (отмечен точкой):"));
-            if (ui.Kind == SelectionKind.Wall && ui.WallInRoom)
-                m.Add(MenuBlock.Check("На все стены комнаты сразу", _wallsAll, () => _wallsAll = !_wallsAll));
-
-            for (int start = 0; start < ui.Swatches.Count; start += 3)
-            {
-                var cells = new List<MenuBlock>();
-                for (int i = start; i < ui.Swatches.Count && i < start + 3; i++)
-                {
-                    SwatchUi s = ui.Swatches[i];
-                    string materialId = s.Id;
-                    cells.Add(MenuBlock.Swatch(s.Color, (s.Current ? "• " : "") + s.Name, s.Current, () => ApplyMaterial(materialId)));
-                }
-                m.Add(MenuBlock.Row(cells.ToArray()));
-            }
-            m.Add(MenuBlock.Button("Сбросить к умолчанию", ResetMaterial, ui.CanResetMaterial));
-        }
-
-        private void AddAddSection(List<MenuBlock> m, UiState ui)
-        {
-            if (_catalog == null || _categories.Count == 0)
-            {
-                m.Add(MenuBlock.Label("Каталог не загружен."));
-            }
-            else
-            {
-                for (int start = 0; start < _categories.Count; start += 3)
-                {
-                    var cells = new List<MenuBlock>();
-                    for (int i = start; i < _categories.Count && i < start + 3; i++)
-                    {
-                        int index = i;
-                        cells.Add(MenuBlock.Button(_categories[i].Name, () => _categoryIndex = index, true, i == _categoryIndex));
-                    }
-                    m.Add(MenuBlock.Row(cells.ToArray()));
-                }
-
-                CategoryUi category = _categories[Mathf.Clamp(_categoryIndex, 0, _categories.Count - 1)];
-                for (int start = 0; start < category.Items.Count; start += 2)
-                {
-                    var cells = new List<MenuBlock>();
-                    for (int i = start; i < category.Items.Count && i < start + 2; i++)
-                    {
-                        string id = category.Items[i].Id;
-                        cells.Add(MenuBlock.Button(category.Items[i].Name, () => AddItem(id)));
-                    }
-                    m.Add(MenuBlock.Row(cells.ToArray()));
-                }
-                m.Add(MenuBlock.Label("Предмет появляется рядом с вами (или в центре комнаты). Если свободного места нет, он всё равно появится, красным."));
-            }
-
-            m.Add(MenuBlock.Space());
-            m.Add(MenuBlock.Button("Добавить перегородку", AddPartitionAction, ui.HasRoom).WithIcon("plus"));
-        }
-
-        // ---------- варианты планировки (B-04) ----------
-
-        private void AddVariantsSection(List<MenuBlock> m, UiState ui)
-        {
-            m.Add(MenuBlock.Label("Варианты отличаются расстановкой мебели. Стены, окна, двери и материалы общие. Нажмите на вариант, чтобы открыть его."));
-            foreach (VariantUi v in ui.Variants)
-            {
-                string id = v.Id;
-                string text = v.Name + " - предметов: " + v.Objects + (v.Active ? "   (открыт)" : "");
-                m.Add(MenuBlock.Button(text, () => SwitchVariant(id), !v.Active, v.Active));
-            }
-            m.Add(MenuBlock.Row(
-                MenuBlock.Button("Новый: копия текущего", () => CreateVariant(true)),
-                MenuBlock.Button("Новый: пустой", () => CreateVariant(false))));
-            m.Add(MenuBlock.Button("Удалить открытый вариант", DeleteActiveVariant, ui.Variants.Count > 1).As(MenuTone.Danger, "delete"));
         }
 
         private void SwitchVariant(string variantId)
@@ -1478,12 +1202,6 @@ namespace XrInterior.ProjectData.UnityIntegration
             _selection.Refresh(p);
             Variant now = VariantRules.Active(p);
             _status = "Вариант «" + name + "» удалён. Открыт «" + (now != null ? now.Name : "?") + "». Вернуть: «Отменить».";
-        }
-
-        private void AddRoomSection(List<MenuBlock> m)
-        {
-            m.Add(MenuBlock.Button(showCeiling ? "Скрыть потолок" : "Показать потолок", ToggleCeiling));
-            m.Add(MenuBlock.Label("Новая комната или другой проект - на вкладке «Проекты»."));
         }
 
         // Выбор шаблона и размеров новой комнаты (мастер «Новый проект» на вкладке «Проекты»).
@@ -1522,6 +1240,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             MenuModel menu = _menu;   // снимок: меняется только в Update, поэтому не «ломается» между Layout и Repaint
             GUILayout.Label(menu.Title, _statusLabel);
             DrawBlocks(menu.Head);
+            DrawBlocks(menu.Rail);
             DrawBlocks(menu.Dialog);
             DrawBlocks(menu.Top);
             DrawBlocks(menu.Bottom);
@@ -1627,6 +1346,10 @@ namespace XrInterior.ProjectData.UnityIntegration
 
                 case MenuKind.Card:
                     if (GUILayout.Button((b.On ? "• " : "") + b.Text + (b.Note.Length > 0 ? "\n" + b.Note : ""), _button)) Queue(b.Action);
+                    break;
+
+                case MenuKind.Info:
+                    GUILayout.Label(b.Text + ": " + b.Value, _label);
                     break;
 
                 case MenuKind.Field:

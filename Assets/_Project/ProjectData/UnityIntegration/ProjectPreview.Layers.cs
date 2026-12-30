@@ -49,47 +49,6 @@ namespace XrInterior.ProjectData.UnityIntegration
             return keys;
         }
 
-        private void AddLayersSection(List<MenuBlock> m, UiState ui)
-        {
-            Project p = _projects.Current;
-
-            m.Add(MenuBlock.Label("Скрытый слой не виден и не выбирается. Заблокированный виден, но выбрать и изменить его нельзя. Состояние сохраняется в проекте, отмена работает."));
-            foreach (string layer in LayerRules.ListLayers(p))
-            {
-                string id = layer;
-                bool visible = LayerRules.IsVisible(p, id);
-                bool locked = LayerRules.IsLocked(p, id);
-                m.Add(MenuBlock.Label(LayerIds.NameOf(id) + " (элементов: " + LayerRules.CountElements(p, id) + ")"));
-                m.Add(MenuBlock.Row(
-                    MenuBlock.Check("Виден", visible, () => SetLayerVisible(id, !visible)),
-                    MenuBlock.Check("Заблокирован", locked, () => SetLayerLocked(id, !locked))));
-            }
-
-            // ---- группы ----
-            m.Add(MenuBlock.Space());
-            m.Add(MenuBlock.Label("Группы: " + GroupRules.CountGroups(p) + ". Предмет группы двигается, поворачивается, удаляется и дублируется вместе со всей группой."));
-
-            bool objectSelected = ui.Kind == SelectionKind.Object;
-            string selected = objectSelected ? _selection.SelectedId : null;
-            int groupSize = selected != null ? GroupRules.Members(p, selected).Count : 0;
-
-            if (selected != null && groupSize >= GroupRules.MinMembers)
-            {
-                m.Add(MenuBlock.Status("Выбранный предмет в группе из " + groupSize + " предметов."));
-                m.Add(MenuBlock.Button("Разгруппировать", UngroupSelected));
-            }
-
-            m.Add(MenuBlock.Label("Создать группу: выбирайте предметы по одному и нажимайте «Отметить», потом «Сгруппировать». Предметы на стене в группы не входят."));
-            bool marked = selected != null && _groupPicker.Contains(selected);
-            m.Add(MenuBlock.Button(marked ? "Снять отметку с выбранного" : "Отметить выбранный предмет",
-                ToggleMarkSelected, objectSelected, marked));
-            m.Add(MenuBlock.Label("Отмечено: " + _groupPicker.Count));
-            m.Add(MenuBlock.Row(
-                MenuBlock.Button("Сгруппировать отмеченные (" + _groupPicker.Count + ")", GroupMarked,
-                    _groupPicker.Count >= GroupRules.MinMembers),
-                MenuBlock.Button("Снять все отметки", ClearMarks, _groupPicker.Count > 0)));
-        }
-
         private void SetLayerVisible(string layerId, bool visible)
         {
             if (!ToolsReady()) return;

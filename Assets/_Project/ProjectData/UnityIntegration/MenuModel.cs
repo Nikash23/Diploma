@@ -27,6 +27,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         Columns,    // колонки рядом: каждая ячейка - Stack, ширины по долям (Width)
         Stack,      // блоки столбиком; On - на отдельной подложке
         Field,      // поле ввода с текстом
+        Info,       // строка «название - значение» на подложке
         Picture,    // картинка во всю ширину, высота Height
         Steps       // шаги мастера: Cells - подписи, Value - номер текущего
     }
@@ -124,6 +125,19 @@ namespace XrInterior.ProjectData.UnityIntegration
             return new MenuBlock { Kind = MenuKind.Card, Text = title, Note = note, On = on, Action = action };
         }
 
+        public static MenuBlock Info(string text, string value)
+        {
+            return new MenuBlock { Kind = MenuKind.Info, Text = text, Value = value };
+        }
+
+        /// <summary>Строка на общей подложке (например, слой: название и две кнопки).</summary>
+        public static MenuBlock Plate(params MenuBlock[] cells)
+        {
+            MenuBlock row = Row(cells);
+            row.On = true;
+            return row;
+        }
+
         public static MenuBlock Empty()
         {
             return new MenuBlock { Kind = MenuKind.Empty };
@@ -156,7 +170,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             return steps;
         }
 
-        /// <summary>Кнопка заданной ширины (в единицах панели).</summary>
+        /// <summary>Button: ширина в единицах панели. Label в строке: доля свободного места.</summary>
         public MenuBlock Wide(float width)
         {
             Width = width;
@@ -198,11 +212,13 @@ namespace XrInterior.ProjectData.UnityIntegration
         public readonly List<MenuBlock> Top = new List<MenuBlock>();
         public readonly List<MenuBlock> Body = new List<MenuBlock>();
         public readonly List<MenuBlock> Head = new List<MenuBlock>();     // кнопки экрана в шапке, рядом с названием
+        public readonly List<MenuBlock> Rail = new List<MenuBlock>();     // колонка разделов слева (иконка и подпись)
         public readonly List<MenuBlock> Bottom = new List<MenuBlock>();   // действия внизу, всегда на виду
         public readonly List<MenuBlock> Dialog = new List<MenuBlock>();   // окно поверх панели; пока оно открыто, остальное не нажимается
 
         /// <summary>Название экрана в шапке.</summary>
         public string Title = "Меню";
+        public string Subtitle = "";   // мелкая строка под названием
 
         /// <summary>Широкая панель (экраны проектов), а не узкая панель редактора.</summary>
         public bool Wide;
@@ -212,7 +228,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         public bool SameAs(MenuModel other)
         {
-            return other != null && Page == other.Page && Title == other.Title && Wide == other.Wide
+            return other != null && Page == other.Page && Title == other.Title && Subtitle == other.Subtitle && MenuBlock.SameBlocks(Rail, other.Rail) && Wide == other.Wide
                 && MenuBlock.SameBlocks(Head, other.Head) && MenuBlock.SameBlocks(Bottom, other.Bottom) && MenuBlock.SameBlocks(Dialog, other.Dialog)
                 && MenuBlock.SameBlocks(Top, other.Top) && MenuBlock.SameBlocks(Body, other.Body);
         }

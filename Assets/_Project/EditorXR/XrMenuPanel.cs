@@ -64,9 +64,9 @@ namespace XrInterior.EditorXR
         public float wheelStep = 90f;
 
         [Header("Размер панели")]
-        public Vector2 panelSize = new Vector2(760f, 860f);
+        public Vector2 panelSize = new Vector2(920f, 860f);
         [Tooltip("Размер одного пикселя панели в метрах")]
-        public float pixelsToMeters = 0.0013f;
+        public float pixelsToMeters = 0.0011f;
         [Tooltip("Размер широкой панели (экраны проектов)")]
         public Vector2 wideSize = new Vector2(1216f, 720f);
         [Tooltip("Размер одного пикселя широкой панели в метрах")]
@@ -92,6 +92,11 @@ namespace XrInterior.EditorXR
         private Text _title;
         private RectTransform _headBox;
         private RectTransform _bottomBox;
+        private RectTransform _middle;
+        private RectTransform _railBox;
+        private RectTransform _column;
+        private Text _subtitle;
+        private LayoutElement _titleSize;
         private RectTransform _dialog;       // затемнение поверх панели; null - окна нет
         private bool _wide;
         private InputAction _summon;
@@ -104,7 +109,8 @@ namespace XrInterior.EditorXR
         private bool _lockedLogged;
 
         // Цвета, шрифт и скругления - из общего стиля UiTheme (Figma).
-        private const float MinWidth = 760f;          // уже этой ширины надписи Inter на вкладках не помещаются
+        private const float MinWidth = 920f;          // уже этой ширины колонка разделов и страница рядом не помещаются
+        private const float RailWidth = 112f;
         private const float CollapsedHeight = 104f;   // высота свёрнутой панели: шапка и поля
 
         // ---------- запуск ----------
@@ -209,12 +215,34 @@ namespace XrInterior.EditorXR
 
             BuildHeaderBar();
 
-            _topBox = NewRect("Состояние", _root);
+            // Середина: слева колонка разделов, справа страница (состояние, прокрутка, действия).
+            _middle = NewRect("Середина", _root);
+            _middle.gameObject.AddComponent<LayoutElement>().flexibleHeight = 1f;
+            HorizontalLayoutGroup middle = _middle.gameObject.AddComponent<HorizontalLayoutGroup>();
+            middle.spacing = 12f;
+            middle.childControlWidth = true;
+            middle.childControlHeight = true;
+            middle.childForceExpandWidth = false;
+            middle.childForceExpandHeight = true;
+
+            _railBox = NewRect("Разделы", _middle);
+            AddVertical(_railBox, 8f);
+            LayoutElement railSize = _railBox.gameObject.AddComponent<LayoutElement>();
+            railSize.minWidth = RailWidth;
+            railSize.preferredWidth = RailWidth;
+            railSize.flexibleWidth = 0f;   // иначе колонка забирает место у страницы
+            _railBox.gameObject.SetActive(false);
+
+            _column = NewRect("Страница", _middle);
+            AddVertical(_column, 12f);
+            Share(_column, 1f);
+
+            _topBox = NewRect("Состояние", _column);
             AddVertical(_topBox, 8f);
 
             BuildScrollArea();
 
-            _bottomBox = NewRect("Действия", _root);
+            _bottomBox = NewRect("Действия", _column);
             AddVertical(_bottomBox, 8f);
             _bottomBox.gameObject.SetActive(false);
         }
@@ -243,10 +271,17 @@ namespace XrInterior.EditorXR
             row.childForceExpandWidth = false;
             row.childForceExpandHeight = true;
 
-            _title = MakeText(bar, "Меню", 32, true, UiTheme.Text, TextAnchor.MiddleLeft);
-            LayoutElement titleSize = _title.gameObject.AddComponent<LayoutElement>();
-            titleSize.flexibleWidth = 1f;
-            titleSize.minWidth = 70f;
+            RectTransform titleBox = NewRect("Название", bar);
+            AddVertical(titleBox, 0f);
+            Share(titleBox, 1f);
+            _title = MakeText(titleBox, "Меню", 32, true, UiTheme.Text, TextAnchor.MiddleLeft);
+            _titleSize = _title.gameObject.AddComponent<LayoutElement>();
+            _titleSize.minHeight = _titleSize.preferredHeight = 64f;
+            _subtitle = MakeText(titleBox, "", 19, false, UiTheme.TextDim, TextAnchor.MiddleLeft);
+            _subtitle.verticalOverflow = VerticalWrapMode.Truncate;
+            LayoutElement subtitleSize = _subtitle.gameObject.AddComponent<LayoutElement>();
+            subtitleSize.minHeight = subtitleSize.preferredHeight = 26f;
+            _subtitle.gameObject.SetActive(false);
             _title.resizeTextForBestFit = true;   // длинное название экрана уменьшается
             _title.resizeTextMinSize = 20;
             _title.resizeTextMaxSize = 32;
@@ -273,7 +308,7 @@ namespace XrInterior.EditorXR
 
         private void BuildScrollArea()
         {
-            RectTransform scrollRect = NewRect("Прокрутка", _root);
+            RectTransform scrollRect = NewRect("Прокрутка", _column);
             _scrollRoot = scrollRect.gameObject;
 
             LayoutElement size = _scrollRoot.AddComponent<LayoutElement>();
@@ -319,9 +354,7 @@ namespace XrInterior.EditorXR
         private void ToggleCollapsed()
         {
             _collapsed = !_collapsed;
-            _topBox.gameObject.SetActive(!_collapsed);
-            _scrollRoot.SetActive(!_collapsed);
-            _bottomBox.gameObject.SetActive(!_collapsed && _bottomBox.childCount > 0);
+            _middle.gameObject.SetActive(!_collapsed);
             if (_dialog != null) _dialog.gameObject.SetActive(!_collapsed);
             ApplySize();
             if (_collapseLabel != null) _collapseLabel.text = _collapsed ? "Развернуть" : "Свернуть";
@@ -448,17 +481,23 @@ namespace XrInterior.EditorXR
             _wide = menu.Wide;
             ApplySize();
             _title.text = menu.Title;
+            _subtitle.text = menu.Subtitle;
+            _subtitle.gameObject.SetActive(menu.Subtitle.Length > 0);
+            _titleSize.minHeight = _titleSize.preferredHeight = menu.Subtitle.Length > 0 ? 38f : 64f;
 
             Clear(_headBox);
+            Clear(_railBox);
             Clear(_topBox);
             Clear(_content);
             Clear(_bottomBox);
+            foreach (MenuBlock section in menu.Rail) BuildRailButton(section);
             BuildBlocks(_headBox, menu.Head);
             BuildBlocks(_topBox, menu.Top);
             BuildBlocks(_content, menu.Body);
             BuildBlocks(_bottomBox, menu.Bottom);
             _headBox.gameObject.SetActive(menu.Head.Count > 0);
-            _bottomBox.gameObject.SetActive(!_collapsed && menu.Bottom.Count > 0);
+            _bottomBox.gameObject.SetActive(menu.Bottom.Count > 0);
+            _railBox.gameObject.SetActive(menu.Rail.Count > 0);
             BuildDialog(menu.Dialog);
             LayoutRebuilder.ForceRebuildLayoutImmediate(_root);
             if (menu.Page != _builtPage)
@@ -494,8 +533,12 @@ namespace XrInterior.EditorXR
             switch (b.Kind)
             {
                 case MenuKind.Label:
-                    MakeText(parent, b.Text, 22, false, UiTheme.TextDim, TextAnchor.UpperLeft);
+                {
+                    bool cell = b.Width > 0f;   // подпись в строке занимает всё свободное место
+                    Text label = MakeText(parent, b.Text, cell ? 24 : 22, false, cell ? UiTheme.Text : UiTheme.TextDim, cell ? TextAnchor.MiddleLeft : TextAnchor.UpperLeft);
+                    if (cell) Share(label.rectTransform, b.Width);
                     break;
+                }
 
                 case MenuKind.Status:
                     BuildStatus(parent, b);
@@ -519,6 +562,13 @@ namespace XrInterior.EditorXR
                     layout.childAlignment = TextAnchor.MiddleLeft;
                     layout.childForceExpandWidth = !HasFixedWidth(b.Cells);   // кнопки заданной ширины не растягиваем
                     layout.childForceExpandHeight = false;
+                    if (b.On)
+                    {
+                        Image plate = row.gameObject.AddComponent<Image>();
+                        Skin(plate, UiTheme.SurfaceLow, UiTheme.RadiusButton);
+                        plate.raycastTarget = false;
+                        layout.padding = new RectOffset(18, 6, 6, 6);
+                    }
                     if (b.Cells != null) BuildBlocks(row, b.Cells);
                     break;
                 }
@@ -550,6 +600,7 @@ namespace XrInterior.EditorXR
 
                 case MenuKind.Swatch:
                 {
+                    if (b.Height > 0f) { BuildMaterial(parent, b); break; }
                     Color ink = Luminance(b.Tint) > 0.55f ? UiTheme.OnAccent : Color.white;
                     string text = b.Text.StartsWith("• ") ? b.Text.Substring(2) : b.Text;   // текущий материал отмечен рамкой и галочкой
                     Button swatch = MakeButton(parent, text, b.Tint, ink, Click(b.Action), true, 64f, -1f, false, b.On ? "check" : null);
@@ -612,6 +663,18 @@ namespace XrInterior.EditorXR
                         stack.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(16, 16, 16, 16);
                     }
                     if (b.Cells != null) BuildBlocks(stack, b.Cells);
+                    break;
+                }
+
+                case MenuKind.Info:
+                {
+                    RectTransform row = NewRow(parent, TextAnchor.MiddleLeft, 12f);
+                    row.GetComponent<HorizontalLayoutGroup>().padding = new RectOffset(18, 18, 12, 12);
+                    Image plate = row.gameObject.AddComponent<Image>();
+                    Skin(plate, UiTheme.SurfaceLow, UiTheme.RadiusButton);
+                    plate.raycastTarget = false;
+                    MakeText(row, b.Text, 22, false, UiTheme.TextDim, TextAnchor.MiddleLeft);
+                    Share(MakeText(row, b.Value, 24, true, UiTheme.Text, TextAnchor.MiddleRight).rectTransform, 1f);
                     break;
                 }
 
@@ -725,7 +788,8 @@ namespace XrInterior.EditorXR
             var card = (RectTransform)button.transform;
             const float pad = 16f;
             bool low = height < 120f;     // низкая карточка: иконка слева, текст справа
-            bool plan = b.Picture != null || b.Badge.Length > 0;
+            low = low || (b.Picture != null && height < 160f);
+            bool plan = !low && (b.Picture != null || b.Badge.Length > 0);
             float textTop, textLeft = pad;
 
             if (plan)
@@ -739,6 +803,21 @@ namespace XrInterior.EditorXR
                 back.raycastTarget = false;
                 AddPicture(plate, b.Picture);
                 textTop = pad + pictureHeight + 8f;
+            }
+            else if (low && b.Picture != null)
+            {
+                // Низкая карточка с картинкой: картинка слева во всю высоту.
+                float tileHeight = height - 20f, tileWidth = tileHeight * Mathf.Clamp((float)b.Picture.width / b.Picture.height, 1f, 1.7f);
+                RectTransform tile = NewRect("Подложка картинки", card);
+                tile.anchorMin = tile.anchorMax = tile.pivot = new Vector2(0f, 1f);
+                tile.sizeDelta = new Vector2(tileWidth, tileHeight);
+                tile.anchoredPosition = new Vector2(10f, -10f);
+                Image back = tile.gameObject.AddComponent<Image>();
+                Skin(back, UiTheme.PlanBack, UiTheme.RadiusSmall);
+                back.raycastTarget = false;
+                AddPicture(tile, b.Picture);
+                textTop = 12f;
+                textLeft = tileWidth + 24f;
             }
             else
             {
@@ -758,8 +837,17 @@ namespace XrInterior.EditorXR
             title.horizontalOverflow = HorizontalWrapMode.Wrap;
             title.verticalOverflow = VerticalWrapMode.Truncate;   // длинное название обрезается по одной строке
             Band(title.rectTransform, textTop, 32f, textLeft, pad);
-
-            if (b.Note.Length > 0)
+            if (low)
+            {
+                // Название до двух строк, под ним пояснение.
+                title.resizeTextForBestFit = true;
+                title.resizeTextMinSize = 16;
+                title.resizeTextMaxSize = 24;
+                Band(title.rectTransform, 10f, height - 50f, textLeft, b.On ? 60f : pad);
+                Text about = MakeText(card, b.Note, 20, false, UiTheme.TextDim, TextAnchor.MiddleLeft);
+                Band(about.rectTransform, height - 40f, 28f, textLeft, pad);
+            }
+            else if (b.Note.Length > 0)
             {
                 Text note = MakeText(card, b.Note, 20, false, UiTheme.TextDim, TextAnchor.UpperLeft);
                 Band(note.rectTransform, textTop + 36f, Mathf.Max(28f, height - textTop - 36f - 8f), textLeft, b.Badge.Length > 0 ? 130f : pad);
@@ -783,6 +871,66 @@ namespace XrInterior.EditorXR
             mark.anchorMin = mark.anchorMax = mark.pivot = Vector2.one;
             mark.sizeDelta = new Vector2(34f, 34f);
             mark.anchoredPosition = new Vector2(-22f, -22f);
+            Image markBack = mark.gameObject.AddComponent<Image>();
+            Skin(markBack, UiTheme.Accent, 16);
+            markBack.raycastTarget = false;
+            AddIcon(mark, "check", UiTheme.OnAccent, 24f);
+        }
+
+        // Раздел редактора: иконка, под ней подпись.
+        private void BuildRailButton(MenuBlock b)
+        {
+            Button button = MakeButton(_railBox, "", b.On ? UiTheme.Selected : UiTheme.Surface, UiTheme.Text, Click(b.Action), b.Enabled, 82f, -1f, false, null, b.Text);
+            var rect = (RectTransform)button.transform;
+            Image icon = AddIcon(rect, b.Icon, b.On ? UiTheme.AccentText : UiTheme.TextDim, 34f);
+            if (icon != null)
+            {
+                icon.rectTransform.anchorMin = icon.rectTransform.anchorMax = icon.rectTransform.pivot = new Vector2(0.5f, 1f);
+                icon.rectTransform.anchoredPosition = new Vector2(0f, -10f);
+            }
+            Text label = MakeText(rect, b.Text, 18, true, b.On ? UiTheme.Text : UiTheme.TextDim, TextAnchor.MiddleCenter);
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = 12;
+            label.resizeTextMaxSize = 18;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
+            Band(label.rectTransform, 48f, 26f, 4f, 4f);
+            if (b.On) AddOutline(button, UiTheme.Accent, 3);
+        }
+
+        // Плитка материала: сверху образец (текстура или цвет), снизу название.
+        private void BuildMaterial(RectTransform parent, MenuBlock b)
+        {
+            Button button = MakeButton(parent, "", UiTheme.Surface, UiTheme.Text, Click(b.Action), true, b.Height, -1f, false, null, b.Text);
+            var tile = (RectTransform)button.transform;
+            RectTransform sample = NewRect("Образец", tile);
+            Band(sample, 10f, b.Height - 52f, 10f, 10f);
+            if (b.Picture != null)
+            {
+                RawImage image = sample.gameObject.AddComponent<RawImage>();
+                image.texture = b.Picture;
+                image.color = b.Tint;
+                image.uvRect = new Rect(0f, 0f, 1f, 0.5f);   // образец примерно вдвое шире, чем выше: без искажения рисунка
+                image.raycastTarget = false;
+            }
+            else
+            {
+                Image image = sample.gameObject.AddComponent<Image>();
+                Skin(image, b.Tint, UiTheme.RadiusSmall);
+                image.raycastTarget = false;
+            }
+            Text label = MakeText(tile, b.Text, 19, true, UiTheme.Text, TextAnchor.MiddleCenter);
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = 13;
+            label.resizeTextMaxSize = 19;
+            label.verticalOverflow = VerticalWrapMode.Truncate;
+            Band(label.rectTransform, b.Height - 38f, 30f, 8f, 8f);
+
+            if (!b.On) return;
+            AddOutline(button, UiTheme.Accent, 3);
+            RectTransform mark = NewRect("Отметка", tile);
+            mark.anchorMin = mark.anchorMax = mark.pivot = Vector2.one;
+            mark.sizeDelta = new Vector2(34f, 34f);
+            mark.anchoredPosition = new Vector2(-14f, -14f);
             Image markBack = mark.gameObject.AddComponent<Image>();
             Skin(markBack, UiTheme.Accent, 16);
             markBack.raycastTarget = false;

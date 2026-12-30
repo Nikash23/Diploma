@@ -43,47 +43,6 @@ namespace XrInterior.ProjectData.UnityIntegration
                 : "Режим измерения выключен.";
         }
 
-        // ---------- меню ----------
-
-        private void AddMeasureSection(List<MenuBlock> m)
-        {
-            m.Add(MenuBlock.Button(_measure.Active ? "Измерить: ВКЛ (нажмите, чтобы выключить)" : "Измерить расстояние", ToggleMeasure, true, _measure.Active));
-            m.Add(MenuBlock.Label(_measure.Active
-                ? _measure.Hint() + " Пока режим включён, луч не выбирает и не двигает предметы."
-                : "Включите режим и поставьте лучом две точки: на полу, стене, потолке или предмете."));
-            m.Add(MenuBlock.Check("Притягивать к углам комнаты (ближе " + Mathf.RoundToInt(_measure.SnapRadius * 100f) + " см)",
-                _measure.SnapToCorners, () => _measure.SnapToCorners = !_measure.SnapToCorners));
-
-            if (_measure.Last != null)
-                m.Add(MenuBlock.Status("Расстояние: " + _measure.Last.Describe()));
-            if (_measure.History.Count > 1)
-            {
-                var earlier = new List<string>();
-                for (int i = _measure.History.Count - 2; i >= 0; i--) earlier.Add(Measurement.Format(_measure.History[i].Distance));
-                m.Add(MenuBlock.Label("Предыдущие: " + string.Join(", ", earlier)));
-            }
-            m.Add(MenuBlock.Row(
-                MenuBlock.Button("Убрать первую точку", _measure.CancelPoint, _measure.FirstPoint != null),
-                MenuBlock.Button("Очистить измерения", _measure.Clear, _measure.Last != null || _measure.FirstPoint != null)));
-
-            Project p = _projects != null ? _projects.Current : null;
-            RoomDimensions d = p != null && p.Rooms.Count > 0 ? RoomDimensions.Compute(p, p.Rooms[0]) : null;
-            m.Add(MenuBlock.Space());
-            if (d == null)
-            {
-                m.Add(MenuBlock.Label("Размеры комнаты: нет помещения."));
-                return;
-            }
-            m.Add(MenuBlock.Label("Размеры комнаты (в чистоте, от стены до стены): " + d.Summary()));
-            m.Add(MenuBlock.Label("Площадь пола: " + Measurement.FormatArea(d.FloorArea)
-                                  + "   Периметр: " + Measurement.Format(d.Perimeter)
-                                  + "   Объём: " + d.Volume.ToString("0.0").Replace('.', ',') + " м³"));
-            var sides = new List<string>();
-            foreach (float len in d.SideLengths) sides.Add(Measurement.Format(len).Replace(" м", ""));
-            m.Add(MenuBlock.Label("Длины стен по порядку: " + string.Join(" / ", sides) + " м"));
-            m.Add(MenuBlock.Label("По осям стен: " + Measurement.Format(d.AxisWidth).Replace(" м", "") + " × " + Measurement.Format(d.AxisDepth)));
-        }
-
         // ---------- рисование точек и линии ----------
 
         private void OnMeasureChanged()
