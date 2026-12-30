@@ -281,12 +281,12 @@ namespace XrInterior.Mobile
             _live = MobileUi.Label(_bottom, " ", 40, MobileUi.AccentText, FontStyle.Bold, TextAnchor.MiddleCenter);
             if (!string.IsNullOrEmpty(_alignMessage)) MobileUi.Label(_bottom, _alignMessage, 36, Problem, FontStyle.Bold, TextAnchor.MiddleCenter);
             if (_corners.Count == 0 && !second)
-                MobileUi.Button(_bottom, _moveRoom ? "Один палец поворачивает, два двигают" : "Подвинуть пальцами", () => { _moveRoom = !_moveRoom; RefreshBars(); }, _moveRoom);
+                MobileUi.Choice(_bottom, _moveRoom ? "Один палец поворачивает, два двигают" : "Подвинуть пальцами", () => { _moveRoom = !_moveRoom; RefreshBars(); }, _moveRoom, "move");
             RectTransform row = MobileUi.Row(_bottom);
             if (second) MobileUi.Button(row, "Готово", () => { _alignMessage = null; StopFix(); });
             else if (_corners.Count > 0) MobileUi.Button(row, "Углы заново", () => { StopAlign(); StartAlign(true); });
             else MobileUi.Button(row, _moveRoom ? "Готово" : "Контур на месте", () => { _ar.Settle(Vector3.zero, Vector3.zero); StopFix(); });
-            MobileUi.Button(row, "Я навела на угол", MarkCorner, true);
+            MobileUi.Button(row, "Навела на угол", MarkCorner, true, 110f, "check");
         }
 
         // ---------- под мою комнату ----------
@@ -597,8 +597,8 @@ namespace XrInterior.Mobile
             if (_door == null) MobileUi.Label(_bottom, "Дверь не отмечена: мебель может её закрыть.", 34, Problem, FontStyle.Normal, TextAnchor.MiddleCenter);
             if (_fitNote != null) MobileUi.Label(_bottom, _fitNote, 34, Problem, FontStyle.Normal, TextAnchor.MiddleCenter);
             RectTransform row = MobileUi.Row(_bottom);
-            MobileUi.Button(row, "Максимум", () => ShowMode(false), !_comfort);
-            MobileUi.Button(row, "Удобно", () => ShowMode(true), _comfort);
+            MobileUi.Choice(row, "Максимум", () => ShowMode(false), !_comfort);
+            MobileUi.Choice(row, "Удобно", () => ShowMode(true), _comfort);
             if (Rooms.Count > 1) MobileUi.Button(row, "Вариант " + (_roomIndex + 1) + " из " + Rooms.Count, NextRoomFit);
         }
 
@@ -618,6 +618,22 @@ namespace XrInterior.Mobile
 
         // ---------- панели ----------
 
+        private string StepName()
+        {
+            switch (_step)
+            {
+                case Step.Corner: return "Шаг 1. Углы" + (_corners.Count > 0 ? " · отмечено " + _corners.Count : "");
+                case Step.FarWall: return "Шаг 1. Противоположная стена";
+                case Step.Door: return "Шаг 2. Дверь";
+                case Step.Window: return "Шаг 3. Окна" + (_marked.Count > 0 ? " · отмечено " + _marked.Count : "");
+                case Step.CheckStart:
+                case Step.CheckEnd: return "Проверка точности";
+                case Step.LeftCorner:
+                case Step.RightCorner: return "Совместить стену";
+                default: return null;
+            }
+        }
+
         private void FillAlignBar()
         {
             if (_fixing) { FillFixBar(); return; }
@@ -634,35 +650,37 @@ namespace XrInterior.Mobile
                 : n == 1 ? "Теперь соседний угол. Не подходите к нему: медленно поверните телефон и наведите издалека."
                 : n == 2 ? "Комната прямоугольная - нажмите кнопку ниже. Если есть ниши или она Г-образная, отмечайте углы дальше."
                 : "Отмечайте все углы подряд, и ниши, и выступы. Угол закрыт мебелью - цельтесь туда, где он был бы на полу, а не в стену над ней.";
+            string step = StepName();
+            if (step != null) MobileUi.Label(_bottom, step, 30, MobileUi.AccentText, FontStyle.Bold, TextAnchor.MiddleCenter);
             MobileUi.Label(_bottom, hint, 36, Color.white, FontStyle.Normal, TextAnchor.MiddleCenter);
             if (!string.IsNullOrEmpty(_alignMessage))
                 MobileUi.Label(_bottom, _alignMessage, 36, Problem, FontStyle.Bold, TextAnchor.MiddleCenter);
             if (_step == Step.Door || _step == Step.Window)
             {
-                MobileUi.Button(_bottom, "Контур съехал? Поправить", StartFix);
+                MobileUi.Button(_bottom, "Контур съехал? Поправить", StartFix, false, 96f, "undo");
             }
             _live = MobileUi.Label(_bottom, " ", 40, MobileUi.AccentText, FontStyle.Bold, TextAnchor.MiddleCenter);
             if (_step == Step.Corner && n == 2)
-                MobileUi.Button(_bottom, "Комната прямоугольная", () => { _step = Step.FarWall; RefreshBars(); });
-            if (_step == Step.Corner && n >= 4) MobileUi.Button(_bottom, "Готово, это все углы: " + n, FinishCorners);
+                MobileUi.Button(_bottom, "Комната прямоугольная", () => { _step = Step.FarWall; RefreshBars(); }, false, 110f, "template");
+            if (_step == Step.Corner && n >= 4) MobileUi.Button(_bottom, "Готово, это все углы: " + n, FinishCorners, false, 110f, "check");
             RectTransform row = MobileUi.Row(_bottom);
             if (_step == Step.Door)
             {
-                MobileUi.Button(row, "Углы заново", () => StartAlign(true));
-                MobileUi.Button(row, _door == null ? "Без двери" : "Отмена", SkipDoor);
-                MobileUi.Button(row, "Отметить", MarkCorner, true);
+                MobileUi.Button(row, "Углы заново", () => StartAlign(true), false, 120f);
+                MobileUi.Button(row, _door == null ? "Без двери" : "Отмена", SkipDoor, false, 120f);
+                MobileUi.Button(row, "Отметить", MarkCorner, true, 120f, "plus");
                 return;
             }
             if (_step == Step.Window)
             {
-                if (_marked.Count > 0 || _windowEdge != null) MobileUi.Button(row, "Шаг назад", UndoWindow);
-                if (_windowEdge == null) MobileUi.Button(row, _marked.Count == 0 ? "Без окон" : "Готово, окон: " + _marked.Count, FinishWindows);
-                MobileUi.Button(row, "Отметить", MarkCorner, true);
+                if (_marked.Count > 0 || _windowEdge != null) MobileUi.Button(row, "Шаг назад", UndoWindow, false, 120f, "undo");
+                if (_windowEdge == null) MobileUi.Button(row, _marked.Count == 0 ? "Без окон" : "Готово", FinishWindows, false, 120f);
+                MobileUi.Button(row, "Отметить", MarkCorner, true, 120f, "plus");
                 return;
             }
-            MobileUi.Button(row, "Отмена", CancelAlign);
-            if (n > 0) MobileUi.Button(row, "Шаг назад", RemoveCorner);
-            MobileUi.Button(row, "Отметить", MarkCorner, true);
+            MobileUi.Button(row, "Отмена", CancelAlign, false, 120f, "close");
+            if (n > 0) MobileUi.Button(row, "Шаг назад", RemoveCorner, false, 120f, "undo");
+            MobileUi.Button(row, "Отметить", MarkCorner, true, 120f, "plus");
         }
 
         private static readonly Color Problem = MobileUi.Warning;
@@ -684,8 +702,8 @@ namespace XrInterior.Mobile
                 MobileUi.Label(_bottom, ShapeText(), 34, MobileUi.Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
             _live = MobileUi.Label(_bottom, " ", 34, MobileUi.Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
             RectTransform floor = MobileUi.Row(_bottom);
-            MobileUi.Button(floor, "Пол ниже", () => _ar.MoveFloor(-0.02f));
-            MobileUi.Button(floor, "Пол выше", () => _ar.MoveFloor(0.02f));
+            MobileUi.Button(floor, "Пол ниже", () => _ar.MoveFloor(-0.02f), false, 110f, "down");
+            MobileUi.Button(floor, "Пол выше", () => _ar.MoveFloor(0.02f), false, 110f, "up");
             if (_room == null) MobileUi.Button(floor, "Войти внутрь", StandInRoom);
             else if (_door != null) MobileUi.Button(floor, "Окна заново", AskWindows);
             RectTransform wall = MobileUi.Row(_bottom);
@@ -694,7 +712,7 @@ namespace XrInterior.Mobile
             {
                 MobileUi.Button(wall, _door == null ? "Отметить дверь" : "Другая дверь", AskDoor);
                 MobileUi.Button(wall, "Войти внутрь", StandInRoom);
-                MobileUi.Button(_bottom, "Комната съехала? Показать угол", StartFix);
+                MobileUi.Button(_bottom, "Комната съехала? Показать угол", StartFix, false, 110f, "undo");
                 return;
             }
             MobileUi.Button(wall, "Совместить стену", () => StartAlign(false));

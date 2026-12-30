@@ -85,6 +85,30 @@ namespace XrInterior.ProjectData.UnityIntegration
             return canvas.ToTexture();
         }
 
+        /// <summary>Мебель варианта: у открытого - нынешняя расстановка, у остальных - сохранённая в варианте.</summary>
+        public static List<PlacedObject> ObjectsOf(Project p, Variant v)
+        {
+            if (v == null || v.Id == p.ActiveVariantId) return p.Objects;
+            var result = new List<PlacedObject>();
+            foreach (ObjectState s in v.ObjectStates)
+            {
+                if (!s.Present) continue;
+                PlacedObject source = p.Objects.Find(o => o.Id == s.ObjectId) ?? p.InactiveObjects.Find(o => o.Id == s.ObjectId);
+                if (source != null)
+                    result.Add(new PlacedObject { CatalogId = source.CatalogId, Position = s.Position, Rotation = s.Rotation, Scale = s.Scale });
+            }
+            return result;
+        }
+
+        /// <summary>Число, которое меняется вместе с расстановкой: по нему видно, что план пора перерисовать.</summary>
+        public static long KeyOf(Project p, List<PlacedObject> objects)
+        {
+            long key = objects.Count * 31L + p.Walls.Count * 7L + p.Openings.Count;
+            foreach (PlacedObject o in objects)
+                key = key * 31L + Mathf.RoundToInt(o.Position.X * 100f) * 73L + Mathf.RoundToInt(o.Position.Z * 100f) * 19L + Mathf.RoundToInt(o.Rotation.Y);
+            return key;
+        }
+
         // Простой холст: заливка многоугольника и линия с гладкими краями.
         private sealed class Canvas2D
         {

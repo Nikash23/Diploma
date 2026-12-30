@@ -33,6 +33,7 @@ namespace XrInterior.Mobile
 
         private Camera _camera;
         private CatalogService _catalog;
+        private ProjectStorage _storage;
         private ProjectService _projects;
         private ProjectSceneView _view;
         private readonly PointerGestures _gestures = new PointerGestures();
@@ -63,7 +64,8 @@ namespace XrInterior.Mobile
         private void Awake()
         {
             Application.targetFrameRate = 60;
-            _projects = new ProjectService(new ProjectStorage(Folder("Projects")));
+            _storage = new ProjectStorage(Folder("Projects"));
+            _projects = new ProjectService(_storage);
             try { _catalog = CatalogLoader.Load(); }
             catch (Exception ex) { Debug.LogError("[Телефон] каталог не загружен: " + ex.Message); }
             _projects.ScanCatalog = _catalog;
@@ -163,38 +165,90 @@ namespace XrInterior.Mobile
             SetScreen(true);
             MobileUi.Clear(_listContent);
             MobileUi.Label(_listContent, "Мои проекты", 64, Color.white, FontStyle.Bold);
-            if (_message.Length > 0) MobileUi.Label(_listContent, _message, 34, MobileUi.AccentText);
+            if (_message.Length > 0) MobileUi.Notice(_listContent, _message, Color.white);
 
+            _planQueue.Clear();
             IReadOnlyList<ProjectInfo> projects = _projects.ListProjects();
             if (projects.Count == 0)
                 MobileUi.Label(_listContent, "Пока пусто. Откройте пример или перенесите проект из очков.", 38, MobileUi.Dim);
             foreach (ProjectInfo info in projects)
             {
                 string id = info.Id;
-                RectTransform card = MobileUi.Rect("Проект", _listContent);
-                MobileUi.Skin(card, MobileUi.Card);
-                MobileUi.Column(card, 28, 14f);
-                MobileUi.Label(card, info.Name, 44, Color.white, FontStyle.Bold);
-                MobileUi.Label(card, SourceName(info.Source) + " · " + info.UpdatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm"), 32, MobileUi.Dim);
-                OpenButtons(card, ar => Open(id, ar));
+                ProjectCard(info.Name, SourceIcon(info.Source), SourceName(info.Source) + " · " + info.UpdatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm"),
+                    id + info.UpdatedAt.Ticks, () => PlanPicture.Draw(_storage.Read(id), _catalog, PlanWidth, PlanHeight), ar => Open(id, ar));
             }
+            ProjectCard("Google Lab", "building", "Пример, всегда под рукой", "example", ExamplePlan, OpenExample);
 
-            RectTransform example = MobileUi.Rect("Пример", _listContent);
-            MobileUi.Skin(example, MobileUi.Card);
-            MobileUi.Column(example, 28, 14f);
-            MobileUi.Label(example, "Google Lab", 44, Color.white, FontStyle.Bold);
-            MobileUi.Label(example, "Пример, всегда под рукой", 32, MobileUi.Dim);
-            OpenButtons(example, OpenExample);
-
-            MobileUi.Button(_listContent, "Загрузить файлы из папки обмена", ImportFiles);
+            MobileUi.Button(_listContent, "Загрузить из папки обмена", ImportFiles, false, 110f, "place");
             MobileUi.Label(_listContent, "Файл проекта из очков положите в папку:\n" + Folder("Exchange"), 28, MobileUi.Dim);
+        }
+
+        // Карточка проекта: план, название, откуда взялся и кнопки.
+        private void ProjectCard(string title, string icon, string note, string planKey, Func<Texture2D> draw, Action<bool> open)
+        {
+            RectTransform card = MobileUi.Rect("Проект", _listContent);
+            MobileUi.Skin(card, MobileUi.Card);
+            MobileUi.Column(card, 24, 18f);
+
+            RectTransform box = MobileUi.PictureBox(card, 300f);
+            Texture2D ready;
+            if (_plans.TryGetValue(planKey, out ready)) MobileUi.SetPicture(box, ready);
+            else _planQueue.Enqueue(new PlanTask { Key = planKey, Box = box, Draw = draw });
+
+            MobileUi.Label(card, title, 44, Color.white, FontStyle.Bold);
+            RectTransform row = MobileUi.Row(card);
+            row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+            Image picture = MobileUi.Icon(row, icon, MobileUi.Dim, 40f);
+            if (picture != null)
+            {
+                var size = picture.gameObject.AddComponent<LayoutElement>();
+                size.minWidth = size.preferredWidth = size.minHeight = size.preferredHeight = 40f;
+            }
+            MobileUi.Label(row, note, 32, MobileUi.Dim);
+            OpenButtons(card, open);
+        }
+
+        // ---------- планы на карточках ----------
+
+        private const int PlanWidth = 920, PlanHeight = 270;
+
+        private sealed class PlanTask { public string Key; public RectTransform Box; public Func<Texture2D> Draw; }
+
+        private readonly Dictionary<string, Texture2D> _plans = new Dictionary<string, Texture2D>();   // ключ меняется вместе с проектом
+        private readonly Queue<PlanTask> _planQueue = new Queue<PlanTask>();
+
+        // Не больше одного плана за кадр, чтобы список сразу листался.
+        private void DrawNextPlan()
+        {
+            if (_planQueue.Count == 0) return;
+            PlanTask task = _planQueue.Dequeue();
+            if (task.Box == null) return;
+            Texture2D plan = null;
+            try { plan = task.Draw(); }
+            catch (Exception ex) { Debug.LogWarning("[Телефон] план не нарисован: " + ex.Message); }
+            _plans[task.Key] = plan;   // запоминаем и неудачу, чтобы не пробовать каждый раз
+            MobileUi.SetPicture(task.Box, plan);
+        }
+
+        private Texture2D ExamplePlan()
+        {
+            var asset = Resources.Load<TextAsset>(ExampleResource);
+            if (asset == null) return null;
+            ScanBuildResult built = BimProjectBuilder.Build(BimModel.FromJson(asset.text), _catalog);
+            return built.Room == null ? null
+                : PlanPicture.Draw(new List<Room> { built.Room }, built.Walls, built.Openings, built.Objects, _catalog, PlanWidth, PlanHeight);
         }
 
         private void OpenButtons(Transform card, Action<bool> open)
         {
             RectTransform row = MobileUi.Row(card);
-            if (_ar != null) MobileUi.Button(row, "Вокруг меня", () => open(true), true, 100f);
-            MobileUi.Button(row, "Просмотр", () => open(false), _ar == null, 100f);
+            if (_ar != null) MobileUi.Button(row, "Вокруг меня", () => open(true), true, 104f, "camera");
+            MobileUi.Button(row, "Просмотр", () => open(false), _ar == null, 104f, "eye");
+        }
+
+        private static string SourceIcon(ProjectSource s)
+        {
+            return s == ProjectSource.Scan ? "camera" : s == ProjectSource.Bim ? "building" : "template";
         }
 
         private static string SourceName(ProjectSource s)
@@ -284,6 +338,9 @@ namespace XrInterior.Mobile
             if (_ar == null || _inAr || _project.Rooms.Count == 0) { RefreshBars(); return; }
             _inAr = true;
             _inside = _adjusting = false;
+            _panel = Panel.None;   // в AR экран нужен целиком
+            _selectedId = null;
+            _view.Select(null);
             _camera.gameObject.SetActive(false);
             StopAlign();
             _fits.Clear();
@@ -359,7 +416,7 @@ namespace XrInterior.Mobile
                 if (_inAr) BackFromAr(); else ShowList();   // кнопка «Назад» на Android приходит как Escape
                 return;
             }
-            if (_project == null) return;
+            if (_project == null) { DrawNextPlan(); return; }
             if (Mathf.Abs(_camera.aspect - _aspect) > 0.05f) FitCamera();   // экран повернули
 
             _gestures.Read();
@@ -443,49 +500,57 @@ namespace XrInterior.Mobile
             MobileUi.Clear(_top);
             RectTransform head = MobileUi.Row(_top);
             head.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;   // ширину делит только название
-            var back = MobileUi.Button(head, "Назад", ShowList, false, 90f).GetComponent<LayoutElement>();
-            back.preferredWidth = 200f;
-            back.flexibleWidth = 0f;
-            MobileUi.Label(head, _project.Name, 42, Color.white, FontStyle.Bold).gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+            MobileUi.IconButton(head, "back", ShowList);
+            RectTransform names = MobileUi.Rect("Название", head);
+            MobileUi.Column(names, 0, 2f);
+            var share = names.gameObject.AddComponent<LayoutElement>();
+            share.minWidth = share.preferredWidth = 0f;
+            share.flexibleWidth = 1f;
+            Text title = MobileUi.Label(names, _project.Name, 42, Color.white, FontStyle.Bold);
+            MobileUi.Fit(title, 26, 42);
+            title.gameObject.AddComponent<LayoutElement>().preferredHeight = 54f;
+            Variant variant = _project.Variants.Find(v => v.Id == _project.ActiveVariantId);
+            MobileUi.Label(names, (_inAr ? "Вокруг меня" : _inside ? "Внутри комнаты" : "Вид сверху") + (variant != null ? " · " + variant.Name : ""), 28, MobileUi.Dim);
 
             MobileUi.Clear(_bottom);
             if (_inAr) { FillArBar(); return; }
             RectTransform row = MobileUi.Row(_bottom);
-            MobileUi.Button(row, _inside ? "Сверху" : "Войти", ToggleInside);
-            MobileUi.Button(row, "Варианты", () => Toggle(Panel.Variants), _panel == Panel.Variants);
-            MobileUi.Button(row, "Слои", () => Toggle(Panel.Layers), _panel == Panel.Layers);
+            MobileUi.Nav(row, _inside ? "Вид сверху" : "Войти внутрь", _inside ? "template" : "home", ToggleInside, false);
+            MobileUi.Nav(row, "Варианты", "variants", () => Toggle(Panel.Variants), _panel == Panel.Variants);
+            MobileUi.Nav(row, "Слои", "layers", () => Toggle(Panel.Layers), _panel == Panel.Layers);
 
-            if (_ar != null && _project.Rooms.Count > 0) MobileUi.Button(_bottom, "Вокруг меня (AR)", EnterAr, true);
+            if (_ar != null && _project.Rooms.Count > 0) MobileUi.Button(_bottom, "Вокруг меня (AR)", EnterAr, true, 110f, "camera");
             FillPopup();
         }
 
         private void FillArBar()
         {
             _arShown = ArState();
-            if (_ar.Status.Length > 0) MobileUi.Label(_bottom, _ar.Status, 36, MobileUi.AccentText, FontStyle.Normal, TextAnchor.MiddleCenter);
+            if (_ar.Status.Length > 0) MobileUi.Notice(_bottom, _ar.Status, Color.white);
             _live = null;
             if (_step != Step.None || _fixing) { FillAlignBar(); FillPopup(); return; }
             if (_ar.Doubt && _room != null && _ar.IsPlaced)
-                MobileUi.Button(_bottom, "Телефон терял место. Мебель съехала? Вернуть", StartFix, true);
+                MobileUi.Button(_bottom, "Мебель съехала? Вернуть", StartFix, true, 110f, "undo");
             if (!string.IsNullOrEmpty(_alignMessage) && !_ar.IsPlaced)
-                MobileUi.Label(_bottom, _alignMessage, 34, MobileUi.AccentText, FontStyle.Normal, TextAnchor.MiddleCenter);
+                MobileUi.Notice(_bottom, _alignMessage, Color.white);
             if (_ar.CanPlace && !_ar.IsPlaced && _job == null)
             {
+                MobileUi.Button(_bottom, "Под мою комнату", () => StartAlign(true), true, 120f, "scan");
                 RectTransform place = MobileUi.Row(_bottom);
-                MobileUi.Button(place, "Под мою комнату", () => StartAlign(true), true);
-                MobileUi.Button(place, "Войти внутрь", StandInRoom);
-                MobileUi.Button(_bottom, "Проверить точность телефона", StartCheck);
+                MobileUi.Button(place, "Войти внутрь", StandInRoom, false, 110f, "home");
+                MobileUi.Button(place, "Точность", StartCheck, false, 110f, "measure");
             }
             if (_room != null && _ar.IsPlaced) FillRoomRows();
             if (_adjusting && _ar.IsPlaced) FillAdjustRows();
             RectTransform row = MobileUi.Row(_bottom);
             if (_ar.IsPlaced)
             {
-                MobileUi.Button(row, "Варианты", () => Toggle(Panel.Variants), _panel == Panel.Variants);
-                MobileUi.Button(row, "Слои", () => Toggle(Panel.Layers), _panel == Panel.Layers);
-                MobileUi.Button(row, _adjusting ? "Готово" : "Подвинуть", () => { _adjusting = !_adjusting; RefreshBars(); }, _adjusting);
+                MobileUi.Nav(row, "Варианты", "variants", () => Toggle(Panel.Variants), _panel == Panel.Variants);
+                MobileUi.Nav(row, "Слои", "layers", () => Toggle(Panel.Layers), _panel == Panel.Layers);
+                MobileUi.Nav(row, _adjusting ? "Готово" : "Подвинуть", _adjusting ? "check" : "move", () => { _adjusting = !_adjusting; RefreshBars(); }, _adjusting);
+                MobileUi.Nav(row, "Без камеры", "eye", BackFromAr, false);
             }
-            MobileUi.Button(row, "Просмотр", BackFromAr);
+            else MobileUi.Button(row, "Просмотр без камеры", BackFromAr, false, 100f, "eye");
             FillPopup();
         }
 
@@ -511,12 +576,58 @@ namespace XrInterior.Mobile
 
         private void FillVariants()
         {
-            MobileUi.Label(_popup, "Варианты планировки", 40, Color.white, FontStyle.Bold);
+            PopupTitle("Варианты планировки");
             foreach (Variant v in _project.Variants)
             {
                 string id = v.Id;
-                MobileUi.Button(_popup, v.Name, () => OpenVariant(id), id == _project.ActiveVariantId);
+                bool open = id == _project.ActiveVariantId;
+                Button button = MobileUi.Choice(_popup, "", () => OpenVariant(id), open, null, 168f);
+                var card = (RectTransform)button.transform;
+                RectTransform box = MobileUi.PictureBox(card, 0f);
+                box.sizeDelta = new Vector2(230f, 136f);
+                MobileUi.Place(box, new Vector2(0f, 0.5f), new Vector2(16f, 0f));
+                MobileUi.SetPicture(box, VariantPlan(v));
+                Line(card, v.Name, 38, Color.white, FontStyle.Bold, 34f, 54f, open);
+                Line(card, "Предметов: " + VariantRules.CountObjects(_project, v) + (open ? " · открыт" : ""), 30, MobileUi.Dim, FontStyle.Normal, 90f, 44f, open);
+                if (open) MobileUi.Place(MobileUi.Icon(card, "check", MobileUi.AccentText, 48f).rectTransform, new Vector2(1f, 0.5f), new Vector2(-24f, 0f));
             }
+        }
+
+        // Строка текста на карточке варианта, справа от плана.
+        private static void Line(RectTransform card, string text, int size, Color color, FontStyle style, float top, float height, bool mark)
+        {
+            Text label = MobileUi.Label(card, text, size, color, style);
+            MobileUi.Fit(label, 22, size);
+            RectTransform r = label.rectTransform;
+            r.anchorMin = new Vector2(0f, 1f);
+            r.anchorMax = Vector2.one;
+            r.offsetMin = new Vector2(270f, -top - height);
+            r.offsetMax = new Vector2(mark ? -84f : -20f, -top);
+        }
+
+        private Texture2D VariantPlan(Variant v)
+        {
+            List<PlacedObject> objects = PlanPicture.ObjectsOf(_project, v);
+            string key = "variant " + PlanPicture.KeyOf(_project, objects) + _project.Id;
+            Texture2D plan;
+            if (!_plans.TryGetValue(key, out plan))
+            {
+                plan = PlanPicture.Draw(_project.Rooms, _project.Walls, _project.Openings, objects, _catalog, 460, 272);
+                _plans[key] = plan;
+            }
+            return plan;
+        }
+
+        // Название панели и крестик.
+        private void PopupTitle(string text)
+        {
+            RectTransform row = MobileUi.Row(_popup);
+            row.GetComponent<HorizontalLayoutGroup>().childForceExpandWidth = false;
+            Text title = MobileUi.Label(row, text, 40, Color.white, FontStyle.Bold);
+            var share = title.gameObject.AddComponent<LayoutElement>();
+            share.minWidth = share.preferredWidth = 0f;
+            share.flexibleWidth = 1f;
+            MobileUi.IconButton(row, "close", () => Toggle(_panel), 80f);
         }
 
         // Меняется только копия проекта в памяти телефона, файл остаётся прежним.
@@ -530,13 +641,13 @@ namespace XrInterior.Mobile
 
         private void FillLayers()
         {
-            MobileUi.Label(_popup, "Что показывать", 40, Color.white, FontStyle.Bold);
+            PopupTitle("Что показывать");
             foreach (string layer in LayerRules.ListLayers(_project))
             {
                 string id = layer;
                 if (_inAr && _room != null && id == LayerIds.Architecture) continue;   // стены здесь настоящие
                 bool visible = !_hidden.Contains(id);
-                MobileUi.Button(_popup, LayerIds.NameOf(id) + (visible ? ": видно" : ": скрыто"), () =>
+                MobileUi.Toggle(_popup, LayerIds.NameOf(id), () =>
                 {
                     if (!_hidden.Remove(id)) _hidden.Add(id);
                     Redraw();
@@ -544,13 +655,13 @@ namespace XrInterior.Mobile
             }
             bool walls = _room == null && !_hidden.Contains(LayerIds.Architecture);
             if (_inAr && walls)
-                MobileUi.Button(_popup, _skyInWindows ? "За окнами: небо" : "За окнами: настоящая комната", () =>
+                MobileUi.Toggle(_popup, "Небо за окнами", () =>
                 {
                     _skyInWindows = !_skyInWindows;
                     Redraw();
                 }, _skyInWindows);
             if (_inAr && _ar.CanOcclude && !walls)
-                MobileUi.Button(_popup, _realInFront ? "Мебель прячется за настоящим: да" : "Мебель прячется за настоящим: нет", () =>
+                MobileUi.Toggle(_popup, "Мебель прячется за настоящими вещами", () =>
                 {
                     _realInFront = !_realInFront;
                     Redraw();
@@ -562,15 +673,19 @@ namespace XrInterior.Mobile
             PlacedObject o = _project.Objects.Find(x => x.Id == _selectedId);
             if (o == null) { _popup.gameObject.SetActive(false); return; }
             CatalogItem item = _catalog != null ? _catalog.GetItem(o.CatalogId) : null;
-            MobileUi.Label(_popup, item != null ? item.Name : o.CatalogId, 46, Color.white, FontStyle.Bold);
+            PopupTitle(item != null ? item.Name : o.CatalogId);
+            bool mayShoot = !_inAr;   // в AR вторую камеру не включаем: картинка покажется, если уже снята
+            Texture2D picture = ItemPictures.Get(item, ref mayShoot);
+            if (picture != null) MobileUi.SetPicture(MobileUi.PictureBox(_popup, 300f), picture);
             if (item != null)
-                MobileUi.Label(_popup, "Ширина " + M(item.Size.X * o.Scale.X) + ", глубина " + M(item.Size.Z * o.Scale.Z)
-                    + ", высота " + M(item.Size.Y * o.Scale.Y), 36, MobileUi.Dim);
+                MobileUi.Info(_popup, "Ш × Г × В", Cm(item.Size.X * o.Scale.X) + " × " + Cm(item.Size.Z * o.Scale.Z) + " × " + Cm(item.Size.Y * o.Scale.Y) + " см");
             string id = MaterialRules.GetMaterialId(_project, o.Id, MaterialSlots.Surface);
             MaterialInfo material = id != null && _catalog != null ? _catalog.GetMaterial(id) : null;
-            MobileUi.Label(_popup, "Материал: " + (material != null ? material.Name : "как в модели"), 36, MobileUi.Dim);
-            MobileUi.Label(_popup, o.State == ElementState.Existing ? "Уже есть в помещении" : "Добавлено в проекте", 36, MobileUi.AccentText);
+            MobileUi.Info(_popup, "Материал", material != null ? material.Name : "как в модели");
+            MobileUi.Info(_popup, "Состояние", o.State == ElementState.Existing ? "уже есть в помещении" : "добавлено в проекте");
         }
+
+        private static string Cm(float meters) { return Mathf.RoundToInt(Mathf.Abs(meters) * 100f).ToString(); }
 
         private static string M(float v) { return Mathf.Abs(v).ToString("0.00") + " м"; }
 

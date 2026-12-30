@@ -850,6 +850,14 @@ namespace XrInterior.EditorXR
             else if (b.Note.Length > 0)
             {
                 Text note = MakeText(card, b.Note, 20, false, UiTheme.TextDim, TextAnchor.UpperLeft);
+                if (b.Badge.Length > 0)
+                {
+                    // Одна строка: рядом пометка, а ниже край карточки.
+                    note.resizeTextForBestFit = true;
+                    note.resizeTextMinSize = 15;
+                    note.resizeTextMaxSize = 20;
+                    note.verticalOverflow = VerticalWrapMode.Truncate;
+                }
                 Band(note.rectTransform, textTop + 36f, Mathf.Max(28f, height - textTop - 36f - 8f), textLeft, b.Badge.Length > 0 ? 130f : pad);
             }
 

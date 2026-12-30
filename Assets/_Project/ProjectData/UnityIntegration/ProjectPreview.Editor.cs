@@ -473,7 +473,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 string id = v.Id;
                 MenuBlock card = MenuBlock.Card(v.Name, "Предметов: " + v.Objects + (v.Active ? " · открыт" : ""), v.Active,
                     () => { if (_projects.Current.ActiveVariantId != id) SwitchVariant(id); });
-                card.Picture = VariantPicture(p, VariantRules.Find(p, id), v.Active, ref mayDraw);
+                card.Picture = VariantPicture(p, VariantRules.Find(p, id), ref mayDraw);
                 card.Icon = "variants";
                 card.Height = 124f;
                 m.Add(card);
@@ -486,26 +486,11 @@ namespace XrInterior.ProjectData.UnityIntegration
                 MenuBlock.Button("Удалить открытый вариант", DeleteActiveVariant, ui.Variants.Count > 1).As(MenuTone.Danger, "delete")));
         }
 
-        // План варианта: у открытого - нынешняя расстановка, у остальных - сохранённая в варианте.
-        private Texture VariantPicture(Project p, Variant v, bool active, ref bool mayDraw)
+        private Texture VariantPicture(Project p, Variant v, ref bool mayDraw)
         {
             if (v == null) return null;
-            List<PlacedObject> objects = p.Objects;
-            if (!active)
-            {
-                objects = new List<PlacedObject>();
-                foreach (ObjectState s in v.ObjectStates)
-                {
-                    if (!s.Present) continue;
-                    PlacedObject source = p.Objects.Find(o => o.Id == s.ObjectId) ?? p.InactiveObjects.Find(o => o.Id == s.ObjectId);
-                    if (source != null)
-                        objects.Add(new PlacedObject { CatalogId = source.CatalogId, Position = s.Position, Rotation = s.Rotation, Scale = s.Scale });
-                }
-            }
-
-            long key = objects.Count * 31L + p.Walls.Count * 7L + p.Openings.Count;
-            foreach (PlacedObject o in objects)
-                key = key * 31L + Mathf.RoundToInt(o.Position.X * 100f) * 73L + Mathf.RoundToInt(o.Position.Z * 100f) * 19L + Mathf.RoundToInt(o.Rotation.Y);
+            List<PlacedObject> objects = PlanPicture.ObjectsOf(p, v);
+            long key = PlanPicture.KeyOf(p, objects);
 
             VariantPlan plan;
             _variantPlans.TryGetValue(v.Id, out plan);
