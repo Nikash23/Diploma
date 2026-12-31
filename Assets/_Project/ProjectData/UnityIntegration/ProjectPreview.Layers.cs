@@ -41,6 +41,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private HashSet<string> HighlightedKeys(string selectedKey)
         {
             var keys = new HashSet<string>();
+            if (SelectedOpening() != null) { keys.Add(_openingId); return keys; }   // светится проём, а не вся стена
             if (selectedKey != null) keys.Add(selectedKey);
             Project p = _projects != null ? _projects.Current : null;
             if (p != null && _selection.SelectedPart == null && _selection.SelectedId != null)

@@ -163,6 +163,9 @@ namespace XrInterior.ProjectData.UnityIntegration
             }
             if (_groupPicker.Count > 0) { AddGroupStrip(m, ui); return; }
 
+            Opening opening = SelectedOpening();
+            if (opening != null) { AddOpeningStrip(m, opening); return; }
+
             switch (ui.Kind)
             {
                 case SelectionKind.Object: if (_tab != TabProps) AddObjectStrip(m, ui); break;
@@ -394,32 +397,17 @@ namespace XrInterior.ProjectData.UnityIntegration
                 Opening o = opening;
                 MenuBlock delete = IconButton("delete", "Удалить", () => RemoveOpening(o));
                 delete.Tone = MenuTone.Danger;
-                m.Add(MenuBlock.Plate(
-                    MenuBlock.Label((o.Type == OpeningType.Door ? "Дверь " : "Окно ") + Num(o.Width) + "×" + Num(o.Height) + " м").Wide(1f),
-                    IconButton("back", "Сдвинуть к началу стены", () => ShiftOpening(o, -step)),
-                    IconButton("next", "Сдвинуть к концу стены", () => ShiftOpening(o, step)),
-                    delete));
+                var row = new List<MenuBlock>
+                {
+                    MenuBlock.Label((o.Type == OpeningType.Door ? "Дверь " : "Окно ") + Num(o.Width) + "×" + Num(o.Height)).Wide(1f)
+                };
+                if (OpeningLook.CanOpen(o)) row.Add(OpenButton(o, 156f));
+                row.Add(IconButton("back", "Сдвинуть к началу стены", () => ShiftOpening(o, -step)));
+                row.Add(IconButton("next", "Сдвинуть к концу стены", () => ShiftOpening(o, step)));
+                row.Add(delete);
+                m.Add(MenuBlock.Plate(row.ToArray()));
             }
-            if (openings.Count > 0) m.Add(MenuBlock.Label("Стрелки двигают проём вдоль стены на " + Num(step) + " м."));
-        }
-
-        private void ShiftOpening(Opening o, float delta)
-        {
-            RunOnOpening(o, new UpdateOpeningCommand(o.Id, o.Offset + delta, o.Width, o.Height, o.SillHeight, o.MaterialId, "Сдвинуть проём"),
-                o.Type == OpeningType.Door ? "Дверь сдвинута." : "Окно сдвинуто.");
-        }
-
-        private void RemoveOpening(Opening o)
-        {
-            RunOnOpening(o, new RemoveOpeningCommand(o.Id), o.Type == OpeningType.Door ? "Дверь удалена." : "Окно удалено.");
-        }
-
-        private void RunOnOpening(Opening o, ICommand command, string done)
-        {
-            if (!ToolsReady()) return;
-            if (!IsEditable(o.WallId)) { _status = "Стену нельзя менять: " + LockReason(o.WallId); return; }
-            try { _commands.Execute(command); _status = done; }
-            catch (Exception ex) { _status = "Не получилось: " + ex.Message; }   // край стены или другой проём
+            if (openings.Count > 0) m.Add(MenuBlock.Label("Окно или дверь можно взять лучом и провести вдоль стены. Стрелки двигают на " + Num(step) + " м."));
         }
 
         private void AddMaterialLine(List<MenuBlock> m, UiState ui)

@@ -62,6 +62,7 @@ namespace XrInterior.EditorXR
             _preview.frameCamera = false;   // камерой управляет XR-риг, а не предпросмотр
             _preview.ObjectViewBuilt += OnObjectViewBuilt;
             _preview.WallViewBuilt += OnWallViewBuilt;
+            _preview.OpeningViewBuilt += OnOpeningViewBuilt;
             _preview.PlaneViewBuilt += OnPlaneViewBuilt;
             _preview.ViewRebuilt += OnViewRebuilt;
             _preview.ProjectReopened += OnProjectReopened;
@@ -125,6 +126,7 @@ namespace XrInterior.EditorXR
 
         private void Update()
         {
+            DragOpening();
             // Пара «контроллер игрока - коллайдер стены» сбрасывается, если выключить и включить контроллер,
             // поэтому исключение из столкновений подтверждаем несколько раз в секунду.
             if (Time.unscaledTime < _nextIgnore) return;
@@ -168,6 +170,7 @@ namespace XrInterior.EditorXR
             {
                 _preview.ObjectViewBuilt -= OnObjectViewBuilt;
                 _preview.WallViewBuilt -= OnWallViewBuilt;
+                _preview.OpeningViewBuilt -= OnOpeningViewBuilt;
                 _preview.PlaneViewBuilt -= OnPlaneViewBuilt;
                 _preview.ViewRebuilt -= OnViewRebuilt;
                 _preview.ProjectReopened -= OnProjectReopened;
@@ -247,6 +250,7 @@ namespace XrInterior.EditorXR
                     if (!_preview.IsEditable(id)) { _preview.Status = "Стену нельзя выбрать: " + _preview.LockReason(id); return; }
                     LogRay("основная стена " + id + " выбрана лучом");
                     _preview.Selection.Select(id);
+                    _preview.ClearOpening();   // раньше могло быть выбрано окно на этой же стене
                     _preview.Status = "Выбрана основная стена.";
                 });
                 return;
@@ -258,6 +262,98 @@ namespace XrInterior.EditorXR
             grab.hoverEntered.AddListener(args => LogRay("луч навёлся на перегородку " + id));
             grab.selectEntered.AddListener(args => OnGrabbed(id, "Стена", args));
             grab.selectExited.AddListener(args => OnReleased(id, visual, true));
+        }
+
+        // ---------- окна и двери ----------
+        // Триггер на окне или двери: короткое нажатие выбирает, повторное по выбранному - открывает или закрывает,
+        // а если вести лучом с зажатым триггером, проём едет вдоль стены (окно ещё и по высоте).
+
+        private const float DragStart = 0.06f;   // на сколько метров надо увести луч, чтобы это был перенос, а не нажатие
+
+        private string _dragId;            // проём под зажатым триггером
+        private Transform _dragRay, _dragWall;
+        private Vector2 _dragFrom;         // где луч коснулся стены в начале: вдоль стены и по высоте
+        private float _dragOffset, _dragSill, _placeOffset, _placeSill;
+        private bool _dragMoved, _dragWasSelected;
+
+        private void OnOpeningViewBuilt(GameObject view, Opening o)
+        {
+            string id = o.Id, wallId = o.WallId;
+            float offset = o.Offset, sill = o.SillHeight;
+
+            // Чуть толще стены, чтобы луч попадал в проём, а не в коллайдер всей стены.
+            BoxCollider box = view.AddComponent<BoxCollider>();
+            Wall w = _preview.Projects.Current.Walls.Find(x => x.Id == wallId);
+            box.center = new Vector3(0f, o.Height / 2f, 0f);
+            box.size = new Vector3(o.Width, o.Height, (w != null ? w.Thickness : 0.2f) + 0.06f);
+            _wallColliders.Add(box);   // игрока не задерживает: сквозь дверь можно пройти
+            ApplyWallIgnores();
+
+            XRSimpleInteractable pick = view.AddComponent<XRSimpleInteractable>();
+            pick.hoverEntered.AddListener(args => LogRay("луч навёлся на проём " + id));
+            pick.selectEntered.AddListener(args =>
+            {
+                if (TryMeasure(args)) return;
+                if (!_preview.IsEditable(wallId)) { _preview.Status = "Стену нельзя менять: " + _preview.LockReason(wallId); return; }
+                if (_dragId != null) return;   // уже ведут другим контроллером
+                _dragWasSelected = _preview.SelectedOpeningId == id;
+                _preview.SelectOpening(id);
+                _preview.RebuildHolds++;
+                _dragId = id;
+                _dragRay = args.interactorObject.transform;
+                _dragWall = view.transform.parent;
+                _dragOffset = _placeOffset = offset;
+                _dragSill = _placeSill = sill;
+                _dragMoved = false;
+                if (!RayOnWall(out _dragFrom)) _dragRay = null;   // луч вдоль стены: только выбор
+            });
+            pick.selectExited.AddListener(args => { if (_dragId == id) DropOpening(); });
+        }
+
+        // Точка, где луч контроллера пересекает плоскость стены (координаты стены: вдоль неё и по высоте).
+        private bool RayOnWall(out Vector2 point)
+        {
+            point = Vector2.zero;
+            if (_dragRay == null || _dragWall == null) return false;
+            Vector3 from = _dragWall.InverseTransformPoint(_dragRay.position);
+            Vector3 dir = _dragWall.InverseTransformDirection(_dragRay.forward);
+            if (Mathf.Abs(dir.z) < 0.05f) return false;
+            float t = -from.z / dir.z;
+            if (t < 0f || t > 30f) return false;
+            point = new Vector2(from.x + dir.x * t, from.y + dir.y * t);
+            return true;
+        }
+
+        private void DragOpening()
+        {
+            Vector2 now;
+            if (_dragId == null || !RayOnWall(out now)) return;
+            Vector2 shift = now - _dragFrom;
+            if (!_dragMoved && shift.magnitude < DragStart) return;
+            _dragMoved = true;
+            float offset, sill;
+            if (!_preview.DragOpening(_dragId, _dragOffset + shift.x, _dragSill + shift.y, out offset, out sill)) return;
+            _placeOffset = offset;
+            _placeSill = sill;
+        }
+
+        private void DropOpening()
+        {
+            string id = _dragId;
+            _dragId = null;
+            _dragRay = null;
+            _dragWall = null;
+            try
+            {
+                if (_dragMoved) Do(() => _preview.PlaceOpening(id, _placeOffset, _placeSill));
+                else if (_dragWasSelected) _preview.ToggleOpening(id);
+                else _preview.Status = "Нажмите ещё раз, чтобы открыть, или ведите лучом с зажатым триггером, чтобы передвинуть.";
+            }
+            finally
+            {
+                _preview.RebuildHolds = Math.Max(0, _preview.RebuildHolds - 1);   // после действия: перерисовка будет в следующем кадре
+                if (_dragMoved) _preview.RequestRebuild();
+            }
         }
 
         // Пол и потолок: их можно выбрать лучом (и покрасить), двигать их нельзя.
@@ -367,6 +463,7 @@ namespace XrInterior.EditorXR
                 return;
             }
             _preview.Selection.Select(id);
+            _preview.ClearOpening();
             _preview.Status = "Выбрано: " + what + ".";
             if (what == "Предмет") CarryGroup(id);
         }

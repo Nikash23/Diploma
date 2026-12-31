@@ -124,7 +124,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private bool _framed;
         private string _status = "";
         private bool _dirty;
-        private readonly Dictionary<string, GameObject> _markers = new Dictionary<string, GameObject>();
+        private readonly Dictionary<string, List<GameObject>> _markers = new Dictionary<string, List<GameObject>>();   // выделение каждого элемента
 
         // ---- Доступ для надстроек (например, XR-слоя XrEditorBridge). Здесь нет зависимостей от XR-пакетов. ----
 
@@ -145,7 +145,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public bool strictReality = false;
 
         /// <summary>Версия редактора B: видна в шапке меню, чтобы в шлеме было понятно, какая сборка стоит.</summary>
-        public const string EditorVersion = "B v11 от 31.12";
+        public const string EditorVersion = "B v12 от 31.12";
 
         private IRealityCollisionChecker _externalReality;
 
@@ -241,6 +241,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void Awake()
         {
+            _selection.SelectionChanged += OnSelectionPicked;   // первым: он снимает выбор с окна или двери
             _selection.SelectionChanged += OnSelectionChanged;
             _measure.Changed += OnMeasureChanged;
         }
@@ -314,8 +315,11 @@ namespace XrInterior.ProjectData.UnityIntegration
             CollectForGroup();
             // Маркер горит над выбранным элементом, над всей его группой и над отмеченными для группы предметами (B-13).
             HashSet<string> lit = HighlightedKeys(key);
-            foreach (KeyValuePair<string, GameObject> m in _markers)
-                if (m.Value != null) m.Value.SetActive(lit.Contains(m.Key));
+            foreach (KeyValuePair<string, List<GameObject>> m in _markers)
+            {
+                bool on = lit.Contains(m.Key);
+                foreach (GameObject part in m.Value) if (part != null) part.SetActive(on);
+            }
         }
 
         // ---------- проект ----------
@@ -439,6 +443,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             if (RebuildHolds > 0) { _dirty = true; return; }
             _markers.Clear();
+            _wallViews.Clear();
+            _openingViews.Clear();
             if (_viewRoot != null) Destroy(_viewRoot);
             _viewRoot = new GameObject("Предпросмотр");
             _viewRoot.transform.SetParent(transform, false);
@@ -459,8 +465,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             {
                 DrawFloor(r, showArchitecture && !GhostInMr(r.State));
                 if (showCeiling && showArchitecture && !GhostInMr(r.State)) DrawCeiling(r);
-                MakeRoomOutline(r.Id + "#" + EditorSelection.PartFloor, r, r.Elevation + 0.03f);
-                MakeRoomOutline(r.Id + "#" + EditorSelection.PartCeiling, r, r.Elevation + r.Height - 0.03f);
+                MakeRoomOutline(r.Id + "#" + EditorSelection.PartFloor, r, r.Elevation + 0.012f);
+                MakeRoomOutline(r.Id + "#" + EditorSelection.PartCeiling, r, r.Elevation + r.Height - 0.012f);
                 foreach (PlanPoint pt in r.Boundary)
                 {
                     minX = Mathf.Min(minX, pt.X); maxX = Mathf.Max(maxX, pt.X);
@@ -491,8 +497,15 @@ namespace XrInterior.ProjectData.UnityIntegration
             return 0f;
         }
 
-        // Жёлтая рамка выбора пола или потолка: тонкие полосы вдоль стен на уровне пола (или потолка), чуть отодвинутые внутрь комнаты,
-        // чтобы не прятаться в стене. Коллайдеров нет, чтобы не мешать лучу.
+        private void Mark(string key, GameObject part)
+        {
+            List<GameObject> parts;
+            if (!_markers.TryGetValue(key, out parts)) _markers[key] = parts = new List<GameObject>();
+            part.SetActive(false);
+            parts.Add(part);
+        }
+
+        // Рамка выбора пола или потолка: тонкая голубая линия вдоль стен, чуть отодвинутая внутрь комнаты, чтобы не прятаться в стене.
         private void MakeRoomOutline(string key, Room r, float y)
         {
             var group = new GameObject("Выбран");
@@ -513,38 +526,13 @@ namespace XrInterior.ProjectData.UnityIntegration
                 float midX = (from.X + to.X) / 2f;
                 float midZ = (from.Z + to.Z) / 2f;
                 if (!PlanGeometry.Contains(boundary, midX + inward.x * 0.3f, midZ + inward.z * 0.3f)) inward = -inward;
-
-                GameObject strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                strip.name = "Метка";
-                DestroyImmediate(strip.GetComponent<Collider>());
-                strip.transform.SetParent(group.transform, false);
-                strip.transform.localPosition = new Vector3(midX, y, midZ) + inward * 0.2f;
-                strip.transform.localRotation = Quaternion.LookRotation(dir, Vector3.up);
-                strip.transform.localScale = new Vector3(0.12f, 0.05f, len);
-                ContentLibrary.Paint(strip.GetComponent<Renderer>(), new Color(1f, 0.9f, 0.1f));
+                SelectionLook.RoomEdge(group.transform, new Vector3(midX, y, midZ) + inward * 0.05f, dir, Mathf.Max(0.05f, len - 0.1f));
             }
-
-            group.SetActive(false);
-            _markers[key] = group;
-        }
-
-        // Жёлтый маркер выбора. Коллайдера нет, чтобы не мешать хвату в VR.
-        private GameObject MakeMarker(string key, Transform parent, Vector3 localPosition, float size)
-        {
-            GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            marker.name = "Выбран";
-            DestroyImmediate(marker.GetComponent<Collider>());
-            marker.transform.SetParent(parent, false);
-            marker.transform.localPosition = localPosition;
-            marker.transform.localScale = Vector3.one * size;
-            ContentLibrary.Paint(marker.GetComponent<Renderer>(), new Color(1f, 0.9f, 0.1f));
-            marker.SetActive(false);
-            _markers[key] = marker;
-            return marker;
+            Mark(key, group);
         }
 
         // Стена: корень стоит в середине стены на уровне 0 и повёрнут вдоль неё (к нему крепится хват в VR),
-        // форма с коллайдером и жёлтый маркер выбора лежат внутри.
+        // форма с коллайдером и рамка выбора лежат внутри.
         private void DrawWall(Wall w, float baseY, Room room)
         {
             Vector3 a = new Vector3(w.A.X, 0f, w.A.Z);
@@ -569,53 +557,39 @@ namespace XrInterior.ProjectData.UnityIntegration
             body.transform.localPosition = new Vector3(0f, baseY + w.Height / 2f, 0f);
             body.transform.localScale = new Vector3(len + w.Thickness, w.Height, w.Thickness);
             // Текстура повторяется раз в метр (у куба UV на всю грань, поэтому повтор = размер стены).
+            var view = new WallView { Root = root.transform, Wall = w, Length = len, BaseY = baseY, Material = wallMaterial, Color = color };
+            _wallViews[w.Id] = view;
             List<Opening> openings = WallRules.OpeningsOf(_projects.Current, w.Id);
+            List<WallPiece> pieces = null;
             if (openings.Count == 0)
                 ContentLibrary.Apply(body.GetComponent<Renderer>(), wallMaterial, color, new Vector2(len + w.Thickness, w.Height));
             else
             {
                 // В стене настоящие отверстия под окна и двери: рисуются куски вокруг них, а «Форма» остаётся невидимой,
-                // её коллайдер по-прежнему ловит луч на всю стену, вместе с окнами.
+                // её коллайдер по-прежнему ловит луч на всю стену.
                 body.GetComponent<Renderer>().enabled = false;
-                foreach (WallPiece part in WallPieces.Build(w, openings)) DrawWallPiece(root.transform, w, part, len, baseY, wallMaterial, color);
+                pieces = WallPieces.Build(w, openings);
+                DrawWallPieces(view, pieces);
             }
 
             // Стена не твёрдая: игрок проходит сквозь неё, как и раньше. Коллайдер-триггер нужен только лучу выбора.
             body.GetComponent<Collider>().isTrigger = true;
 
-            // Жёлтая полоса выбора вдоль всей стены (видна с обеих сторон и с любого места комнаты).
-            var marks = new GameObject("Выбран");
-            marks.transform.SetParent(root.transform, false);
-            marks.transform.localPosition = new Vector3(0f, baseY + Mathf.Min(1.4f, w.Height / 2f), 0f);
-            GameObject strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            strip.name = "Метка";
-            DestroyImmediate(strip.GetComponent<Collider>());
-            strip.transform.SetParent(marks.transform, false);
-            strip.transform.localScale = new Vector3(len + w.Thickness, 0.12f, w.Thickness + 0.06f);
-            ContentLibrary.Paint(strip.GetComponent<Renderer>(), new Color(1f, 0.9f, 0.1f));
-            marks.SetActive(false);
-            _markers[w.Id] = marks;
+            Mark(w.Id, SelectionLook.Wall(root.transform, len, baseY, w.Height, w.Thickness, pieces));
 
             if (GhostInMr(w.State)) Ghost(root);   // MR: видна настоящая стена, наша только мешала бы
 
             // Двери и окна лежат внутри стены и едут вместе с ней. Рисуются после Ghost: у них своё состояние.
-            int inside = OpeningLook.InsideOf(w, room);
-            foreach (Opening o in openings)
-                if (!GhostInMr(o.State))
-                    OpeningLook.Build(root.transform, o, new Vector3(o.Offset + o.Width / 2f - len / 2f, baseY + o.SillHeight, 0f), w.Thickness, inside);
+            DrawWallOpenings(view, w, room, openings);
 
             if (WallViewBuilt != null) WallViewBuilt(root, w);
-        }
-
-        private static void DrawWallPiece(Transform root, Wall w, WallPiece part, float len, float baseY, string material, Color color)
-        {
-            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = "Кусок стены";
-            DestroyImmediate(go.GetComponent<Collider>());   // луч ловит «Форма»
-            go.transform.SetParent(root, false);
-            go.transform.localPosition = new Vector3((part.From + part.To) / 2f - len / 2f, baseY + (part.Bottom + part.Top) / 2f, 0f);
-            go.transform.localScale = new Vector3(part.Width, part.Height, w.Thickness);
-            ContentLibrary.Apply(go.GetComponent<Renderer>(), material, color, new Vector2(part.Width, part.Height));
+            // После стены: мост собирает коллайдеры стены, и коллайдеры проёмов не должны в них попасть.
+            if (OpeningViewBuilt != null)
+                foreach (Opening o in openings)
+                {
+                    GameObject opening;
+                    if (_openingViews.TryGetValue(o.Id, out opening)) OpeningViewBuilt(opening, o);
+                }
         }
 
         private void DrawObject(PlacedObject o)
@@ -681,10 +655,11 @@ namespace XrInterior.ProjectData.UnityIntegration
 
             // Модель C (B-08): если префаб есть, блок становится невидимым (остаётся коллайдером для хвата),
             // а при пересечении - полупрозрачной красной оболочкой поверх модели.
+            GameObject model = null;
             GameObject prefab = item != null ? ContentLibrary.GetPrefab(item.PrefabKey) : null;
             if (prefab != null && item.Placement == PlacementRule.Floor)
             {
-                GameObject model = Instantiate(prefab, root.transform, false);
+                model = Instantiate(prefab, root.transform, false);
                 model.name = "Модель";
                 model.transform.localScale = Vector3.Scale(model.transform.localScale, scale);
                 foreach (Collider c in model.GetComponentsInChildren<Collider>()) DestroyImmediate(c);   // хват - за блок
@@ -729,8 +704,9 @@ namespace XrInterior.ProjectData.UnityIntegration
                 return;   // без ObjectViewBuilt: в руку такой предмет не берётся
             }
 
-            // Жёлтый маркер над выбранным предметом (едет вместе с ним).
-            MakeMarker(o.Id, root.transform, localCenter + Vector3.up * (size.y / 2f + 0.25f), 0.15f);
+            // Контур выбранного предмета и рамка под ним на полу (едут вместе с ним).
+            bool onFloor = item == null || (item.Placement != PlacementRule.Wall && item.Placement != PlacementRule.Ceiling);
+            foreach (GameObject part in SelectionLook.Item(root.transform, model, localCenter, size, onFloor)) Mark(o.Id, part);
 
             if (ObjectViewBuilt != null) ObjectViewBuilt(root, o);
         }

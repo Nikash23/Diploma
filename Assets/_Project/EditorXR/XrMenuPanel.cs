@@ -8,12 +8,13 @@
 // пользователя: строка сверху, инструменты слева, разделы справа, открытая страница рядом с ними, полоска снизу.
 // Середина свободна, комнату видно. Каждая панель - свой Canvas («остров») и повёрнута к пользователю лицом.
 //
-// Где панели:
-//  - «в воздухе» (по умолчанию): стоят на месте и за головой НЕ ездят, чтобы не загораживать комнату. «Передо мной»
-//    (кнопка справа вверху), левая кнопка ≡ на контроллере или клавиша M (в симуляторе) ставят их перед пользователем;
-//    повторное нажатие ≡, когда панели и так перед глазами, прячет их;
-//  - «на руке»: панели уменьшаются, встают в одну плоскость и крепятся над левым контроллером, нажимать - лучом правого;
-//  - режим «за головой» (прежнее поведение) остался галочкой followHead в инспекторе.
+// Где панели (выбирает пользователь кнопкой справа вверху, выбор запоминается):
+//  - «Следовать за мной» (по умолчанию): пока смотришь на панели, они стоят и по ним удобно целиться; повернулся или
+//    отошёл - плавно догоняют и снова встают перед лицом;
+//  - «Оставить здесь»: стоят на месте; левая кнопка ≡ на контроллере или клавиша M (в симуляторе) ставит их перед собой;
+//  - «Закрепить на руке»: уменьшаются, встают в одну плоскость и крепятся над левым контроллером, нажимать - лучом правого.
+// Кнопка ≡ (M), когда панели и так перед глазами, прячет их. Если стена близко, панели встают перед ней и становятся
+// меньше ровно настолько, чтобы выглядеть так же.
 // Страницы строит ProjectPreview; при смене страницы список прокручивается к началу.
 
 using System;
@@ -29,6 +30,8 @@ using XrInterior.ProjectData.UnityIntegration;
 
 namespace XrInterior.EditorXR
 {
+    public enum PanelPlace { Follow, Stay, Wrist }
+
     [DisallowMultipleComponent]
     public class XrMenuPanel : MonoBehaviour
     {
@@ -43,12 +46,14 @@ namespace XrInterior.EditorXR
         public float distance = 1.4f;
         [Tooltip("На сколько верхний край панели выше уровня глаз, м")]
         public float topAboveEyes = 0.36f;
-        [Tooltip("Если панель ушла из поля зрения дальше этого угла, она переезжает за пользователем, градусы")]
-        public float followAngle = 40f;
-        [Tooltip("Скорость, с которой панель догоняет пользователя")]
-        public float followSpeed = 4f;
-        [Tooltip("Панель ездит за головой (как раньше). Выключено: панель стоит на месте, пока её не позовут")]
-        public bool followHead = false;
+        [Tooltip("Где стоят панели при первом запуске. Потом запоминается выбор пользователя")]
+        public PanelPlace firstPlace = PanelPlace.Follow;
+        [Tooltip("Следовать: на сколько градусов надо отвернуться, чтобы панели поехали за взглядом")]
+        public float followAngle = 32f;
+        [Tooltip("Следовать: на сколько метров надо отойти, чтобы панели поехали следом")]
+        public float followStep = 0.25f;
+        [Tooltip("Скорость, с которой панели догоняют пользователя")]
+        public float followSpeed = 5f;
 
         [Header("Панель на руке")]
         [Tooltip("Левый контроллер. Если пусто, ищется объект с именем вроде «Left Controller»")]
@@ -101,7 +106,10 @@ namespace XrInterior.EditorXR
         private bool _placed;
         private bool _following;
         private Vector3 _flat = Vector3.forward;
-        private bool _onWrist;
+        private PanelPlace _place;
+        private float _fit = 1f;          // уменьшение, когда стена близко
+        private const string PlaceKey = "ui.panels.place";
+        private bool _onWrist { get { return _place == PanelPlace.Wrist; } }
         private bool _hidden;
         private string _builtPage;
         private Text _title;
@@ -145,6 +153,7 @@ namespace XrInterior.EditorXR
                 return;
             }
 
+            _place = (PanelPlace)Mathf.Clamp(PlayerPrefs.GetInt(PlaceKey, (int)firstPlace), 0, 2);
             BuildShell();
             _built = true;
 
@@ -394,11 +403,23 @@ namespace XrInterior.EditorXR
         private void BuildDock()
         {
             Clear(_dock.Rect);
-            MakeButton(_dock.Rect, "Поставить передо мной", UiTheme.Surface, UiTheme.Text, () => { CloseDock(); BringToUser(); }, true, 64f, -1f, true, "place");
-            MakeButton(_dock.Rect, _onWrist ? "Снять с руки" : "Закрепить на руке", UiTheme.Surface, UiTheme.Text, () => { CloseDock(); ToggleWrist(); }, true, 64f, -1f, true, "lock");
+            Text caption = MakeText(_dock.Rect, "Панели", 20, true, UiTheme.TextDim, TextAnchor.MiddleLeft);
+            caption.gameObject.AddComponent<LayoutElement>().minHeight = 28f;
+            AddPlaceButton("Следовать за мной", "move", PanelPlace.Follow);
+            AddPlaceButton("Оставить здесь", "lock", PanelPlace.Stay);
+            AddPlaceButton("Закрепить на руке", "panel", PanelPlace.Wrist);
+            if (_place == PanelPlace.Stay)
+                MakeButton(_dock.Rect, "Поставить передо мной", UiTheme.Surface, UiTheme.Text, () => { CloseDock(); BringToUser(); }, true, 64f, -1f, true, "place");
             MakeButton(_dock.Rect, "Спрятать панели", UiTheme.Surface, UiTheme.Text, () => { CloseDock(); SetCollapsed(true); }, true, 64f, -1f, true, "eye_off");
             if (_arc)
                 MakeButton(_dock.Rect, "Настройки проекта", UiTheme.Surface, UiTheme.Text, () => { CloseDock(); preview.MenuInvoke(() => preview.OpenTab("project")); }, true, 64f, -1f, true, "settings");
+        }
+
+        private void AddPlaceButton(string text, string icon, PanelPlace place)
+        {
+            bool on = _place == place;
+            Button button = MakeButton(_dock.Rect, text, on ? UiTheme.Selected : UiTheme.Surface, UiTheme.Text, () => { CloseDock(); SetPlace(place); }, true, 64f, -1f, true, icon);
+            if (on) AddOutline(button, UiTheme.Accent, 3);
         }
 
         private void ToggleDock()
@@ -1470,46 +1491,67 @@ namespace XrInterior.EditorXR
                 return;
             }
 
-            Vector3 targetPosition = TargetPosition(eyes);
-            Quaternion targetRotation = Quaternion.LookRotation(_flat, Vector3.up);
-            float far = (transform.position - targetPosition).magnitude;
-
-            // В первый раз, а также если пользователь оказался далеко от панели (телепорт в комнату), ставим её перед ним.
-            if (!_placed || far > 6f)
+            Vector3 away = transform.position - eyes.position;
+            // В первый раз, а также если пользователь оказался далеко от панелей (телепорт в комнату), ставим их перед ним.
+            if (!_placed || away.magnitude > 6f)
             {
                 PlaceInFront(eyes);
                 return;
             }
-            if (!followHead) return;   // панель стоит, где её поставили
+            if (_place == PanelPlace.Follow) Follow(eyes);
+        }
 
-            Vector3 away = transform.position - eyes.position;
-            away.y = 0f;
-            float angle = away.sqrMagnitude < 0.0001f ? 180f : Vector3.Angle(_flat, away);
-            if (!_following && (angle > followAngle || Mathf.Abs(away.magnitude - distance) > 0.5f)) _following = true;
+        // Панели держатся перед лицом, но не дёргаются от каждого движения головы: едут, только если отвернуться или отойти.
+        private void Follow(Transform eyes)
+        {
+            if (IsPressing()) return;   // во время нажатия кнопка не должна уезжать из-под луча
+            Vector3 ahead = transform.forward;
+            ahead.y = 0f;
+            ahead = ahead.sqrMagnitude > 0.0001f ? ahead.normalized : _flat;
+            Vector3 center = transform.position - ahead * distance * _fit - Vector3.up * topAboveEyes * _fit;   // откуда на них смотрят сейчас
+            float fit = FitAt(eyes.position, _flat);
 
-            if (_following)
-            {
-                float t = 1f - Mathf.Exp(-followSpeed * Time.deltaTime);
-                transform.position = Vector3.Lerp(transform.position, targetPosition, t);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, t);
-                if (far < 0.08f) _following = false;
-            }
+            float angle = Vector3.Angle(_flat, ahead), step = (eyes.position - center).magnitude;
+            if (!_following && (angle > followAngle || step > followStep || Mathf.Abs(fit - _fit) > 0.08f)) _following = true;
+            if (!_following) return;
+
+            float t = 1f - Mathf.Exp(-followSpeed * Time.deltaTime);
+            Quaternion turn = Quaternion.Slerp(Quaternion.LookRotation(ahead, Vector3.up), Quaternion.LookRotation(_flat, Vector3.up), t);
+            _fit = Mathf.Lerp(_fit, fit, t);
+            PutAt(Vector3.Lerp(center, eyes.position, t), turn);
+            if (angle < 1.5f && step < 0.02f) _following = false;
+        }
+
+        private void PutAt(Vector3 eyes, Quaternion turn)
+        {
+            transform.localScale = Vector3.one * _fit;
+            transform.rotation = turn;
+            transform.position = eyes + turn * Vector3.forward * distance * _fit + Vector3.up * topAboveEyes * _fit;
+        }
+
+        // Насколько приблизить панели, чтобы ни середина, ни края не ушли за стену.
+        private float FitAt(Vector3 eyes, Vector3 ahead)
+        {
+            float free = distance + 0.1f;
+            for (int side = -1; side <= 1; side++)
+                free = Mathf.Min(free, preview.FreeDistance(eyes, Quaternion.Euler(0f, side * 30f, 0f) * ahead, distance + 0.1f));
+            return Mathf.Clamp((free - 0.1f) / distance, 0.4f, 1f);
         }
 
         private void PlaceInFront(Transform eyes)
         {
-            transform.position = TargetPosition(eyes);
-            transform.rotation = Quaternion.LookRotation(_flat, Vector3.up);
+            _fit = FitAt(eyes.position, _flat);
+            PutAt(eyes.position, Quaternion.LookRotation(_flat, Vector3.up));
             _placed = true;
             _following = false;
         }
 
-        // «Поставить передо мной»: панель встаёт перед пользователем (с руки тоже снимается).
+        // Панели встают перед пользователем (с руки тоже снимаются).
         private void BringToUser()
         {
             Camera cam = GetHead();
             if (cam == null) return;
-            if (_onWrist) SetWrist(false);
+            if (_onWrist) { SetPlace(PanelPlace.Stay); return; }
             Vector3 flat = cam.transform.forward;
             flat.y = 0f;
             if (flat.sqrMagnitude > 0.0001f) _flat = flat.normalized;
@@ -1551,29 +1593,27 @@ namespace XrInterior.EditorXR
             }
         }
 
-        private void ToggleWrist()
+        private void SetPlace(PanelPlace place)
         {
-            SetWrist(!_onWrist);
-        }
-
-        private void SetWrist(bool on)
-        {
-            if (on && FindLeftHand() == null)
+            if (place == PanelPlace.Wrist && FindLeftHand() == null)
             {
-                preview.Status = "Левый контроллер не найден, панель осталась в воздухе.";
+                preview.Status = "Левый контроллер не найден, панели остались в воздухе.";
                 return;
             }
-            _onWrist = on;
-            transform.localScale = Vector3.one * (on ? wristScale : 1f);
+            bool wasOnWrist = _onWrist;
+            _place = place;
+            PlayerPrefs.SetInt(PlaceKey, (int)place);
             _builtVersion = -1;   // на руке панели стоят плоско, в воздухе - дугой
-            if (!on) BringToUser();
+            if (place == PanelPlace.Wrist) transform.localScale = Vector3.one * wristScale;
+            else if (wasOnWrist || place == PanelPlace.Follow) BringToUser();
         }
 
         // Панель над левым контроллером, повёрнута к глазам.
         private void FollowWrist(Transform eyes)
         {
             Transform hand = FindLeftHand();
-            if (hand == null) { SetWrist(false); return; }
+            if (hand == null) { _place = PanelPlace.Follow; _placed = false; _builtVersion = -1; return; }   // контроллер выключен
+            transform.localScale = Vector3.one * wristScale;
             float height = StageHeight * pixelsToMeters * wristScale;
             Vector3 position = hand.position + Vector3.up * (wristLift + height);   // pivot панели - верхний край
             Vector3 look = position - eyes.position;
@@ -1594,13 +1634,6 @@ namespace XrInterior.EditorXR
                 if (go != null && go.activeInHierarchy) { leftHand = go.transform; return leftHand; }
             }
             return null;
-        }
-
-        private Vector3 TargetPosition(Transform eyes)
-        {
-            Vector3 position = eyes.position + _flat * distance;
-            position.y = eyes.position.y + topAboveEyes;
-            return position;
         }
     }
 }
