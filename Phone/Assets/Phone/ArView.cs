@@ -35,7 +35,6 @@ namespace XrInterior.Mobile.Ar
         private AROcclusionManager _occlusion;
         private float _floorY, _floorShift, _elevation;
         private bool _ready, _floorKnown, _occlude;
-        private const float FloorCorrection = 0.10f;
         private float? _lockedFloor;              // высота, на которой отметили первый угол
         private float _sunIntensity, _brightness = 1f;
         private Color _sunColor, _ambient;
@@ -246,7 +245,7 @@ namespace XrInterior.Mobile.Ar
         private bool FindFloor()
         {
             float y;
-            if (_lockedFloor.HasValue) { if (_held) CorrectFloor(); return true; }
+            if (_lockedFloor.HasValue) return true;
             if (FloorFromPlanes(out y)) { _floorY = y; _floorKnown = true; return true; }
             if (_floorKnown) return true;   // пол уже находили: можно поднять телефон и нажать кнопку
             var center = new Vector2(Screen.width / 2f, Screen.height / 2f);
@@ -263,22 +262,14 @@ namespace XrInterior.Mobile.Ar
         }
 
         // Все углы отмечаются на одном и том же полу. Если высота меняется между углами, крестик попадает
-        // в разные места, и комната получается перекошенной. Поэтому с первого угла высота заперта.
+        // в разные места, и комната получается перекошенной. Поэтому с первого угла высота заперта и сама не меняется:
+        // раньше она подстраивалась, во всех записях сползала на 2-6 см вниз, и издалека контур казался съехавшим.
+        // Поправить может только человек: «Пол выше» и «Пол ниже».
         public void LockFloor() { if (!_lockedFloor.HasValue) _lockedFloor = _floorY; }
-
-        // Комната уже стоит: ARCore может уточнить пол на несколько сантиметров, но не перескочить на стол или под пол.
-        // Большую ошибку человек исправляет сам кнопками «Пол выше» и «Пол ниже».
-        private void CorrectFloor()
-        {
-            float y;
-            if (FloorFromPlanes(out y) && Mathf.Abs(y - _lockedFloor.Value) <= FloorCorrection)
-                _floorY = Mathf.MoveTowards(_floorY, y, 0.05f * Time.deltaTime);
-        }
 
         private void FollowFloor()
         {
             LockFloor();
-            CorrectFloor();
             if (_stage.parent == Room) return;   // высоту держит Room
             Vector3 p = _stage.position;
             p.y = _floorY + _floorShift - _elevation;

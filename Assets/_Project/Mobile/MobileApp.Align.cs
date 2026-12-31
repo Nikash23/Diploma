@@ -67,6 +67,9 @@ namespace XrInterior.Mobile
         private bool _fixAsked;   // угол попросило само приложение, а не человек нажал кнопку
         private int _fixCorner = -1;   // первый угол уже показали, это его номер; -1 - ещё нет
         private bool _fixing;     // человек показывает угол, чтобы вернуть комнату на место
+        private bool _ceiling;    // целимся в потолок: углы у пола закрыты мебелью
+        private bool _askCeiling; // ждём верх последнего угла, чтобы узнать высоту потолка
+        private float _ceilingY;  // высота потолка, 0 - ещё не знаем
         private int _lost;
         private bool _wasLost;
 
@@ -107,6 +110,7 @@ namespace XrInterior.Mobile
             _adjusting = false;
             _panel = Panel.None;
             _fits.Clear();
+            _ceilingY = 0f;   // комнату могли сменить
             _ar.Lift();
             _ar.Release();
             _step = forRoom ? Step.Corner : Step.LeftCorner;
@@ -117,7 +121,7 @@ namespace XrInterior.Mobile
         private void StopAlign()
         {
             _step = Step.None;
-            _moveRoom = _fixing = _fixAsked = false;
+            _moveRoom = _fixing = _fixAsked = _ceiling = _askCeiling = false;
             _live = null;
             if (_crosshair != null) _crosshair.SetActive(false);
             if (_leftMark != null) Destroy(_leftMark);
@@ -140,9 +144,10 @@ namespace XrInterior.Mobile
         private void MarkCorner()
         {
             Vector3 point;
-            if (!_ar.TryAim(out point)) return;
+            if (_askCeiling) { MarkCeiling(); return; }
+            if (!Aim(out point)) return;
             _ar.LockFloor();
-            Debug.Log("[AR] mark " + (_fixing ? "Fix" : _step.ToString()) + " " + point.ToString("F3") + " human " + _ar.Camera.transform.position.ToString("F3"));
+            Debug.Log("[AR] mark " + (_fixing ? "Fix" : _step.ToString()) + (_ceiling ? "Ceiling" : "") + " " + point.ToString("F3") + " human " + _ar.Camera.transform.position.ToString("F3"));
             if (_fixing) { MarkFix(point); return; }
             if (_step == Step.LeftCorner || _step == Step.CheckStart || (_step == Step.Corner && _corners.Count == 0))
                 _ar.Settle(point, point);   // отметки начинаются с этой точки, прошлые сбои уже не важны
@@ -196,6 +201,79 @@ namespace XrInterior.Mobile
             RefreshBars();
         }
 
+        // ---------- по потолку ----------
+
+        // Куда показывает крестик: точка на полу или место под точкой потолка.
+        private bool Aim(out Vector3 point)
+        {
+            if (!_ceiling || _ceilingY <= 0f) return _ar.TryAim(out point);
+            point = Vector3.zero;
+            if (!_ar.CanPlace) return false;
+            Vector3 from, to;
+            Look(out from, out to);
+            PlanPoint p;
+            if (!CeilingAim.TryPoint(from.x, from.y, from.z, to.x, to.y, to.z, _ceilingY, out p)) return false;
+            point = new Vector3(p.X, 0f, p.Z);
+            return true;
+        }
+
+        private void Look(out Vector3 from, out Vector3 direction)
+        {
+            Ray ray = _ar.Camera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
+            from = _ar.Room.InverseTransformPoint(ray.origin);
+            direction = _ar.Room.InverseTransformDirection(ray.direction);
+        }
+
+        private bool TryCeiling(out float height)
+        {
+            Vector3 from, to;
+            Look(out from, out to);
+            height = 0f;
+            return _ar.CanPlace && _corners.Count > 0
+                && CeilingAim.TryHeight(from.x, from.y, from.z, to.x, to.y, to.z, Plan(_corners[_corners.Count - 1]), out height);
+        }
+
+        private void MarkCeiling()
+        {
+            float height;
+            if (!TryCeiling(out height)) return;
+            _ceilingY = height;
+            _askCeiling = false;
+            _ceiling = true;
+            Debug.Log("[AR] ceiling " + height.ToString("F3"));
+            DropAim();
+            RefreshBars();
+        }
+
+        private void SwitchCeiling()
+        {
+            if (_askCeiling || _ceiling) _ceiling = _askCeiling = false;
+            else if (_ceilingY > 0f) _ceiling = true;
+            else _askCeiling = true;
+            _alignMessage = null;
+            DropAim();
+            RefreshBars();
+        }
+
+        private bool CanUseCeiling
+        {
+            get
+            {
+                if (_fixing || _step == Step.Window) return _ceilingY > 0f;
+                return (_step == Step.Corner || _step == Step.FarWall) && (_corners.Count > 0 || _ceilingY > 0f);
+            }
+        }
+
+        private void FillCeilingButton()
+        {
+            if (!CanUseCeiling) return;
+            bool on = _ceiling || _askCeiling;
+            MobileUi.Choice(_bottom, on ? "Целюсь в потолок. Вернуться к полу" : "Мебель мешает? По потолку", SwitchCeiling, on, "up");
+        }
+
+        // Отметки рисуются там, куда целятся: на полу их закрыла бы мебель.
+        private Vector3 Shown(Vector3 point) { return _ceiling ? new Vector3(point.x, _ceilingY - 0.02f, point.z) : point; }
+
         // ---------- вернуть на место ----------
 
         // Два настоящих угла: первый ставит комнату на место, второй поворачивает. Второй можно пропустить.
@@ -203,7 +281,7 @@ namespace XrInterior.Mobile
         {
             _fixing = true;
             _fixCorner = -1;
-            _moveRoom = _adjusting = false;
+            _moveRoom = _adjusting = _ceiling = _askCeiling = false;
             DropAim();
             _panel = Panel.None;
             _alignMessage = null;
@@ -213,7 +291,7 @@ namespace XrInterior.Mobile
 
         private void StopFix()
         {
-            _fixing = _moveRoom = _fixAsked = false;
+            _fixing = _moveRoom = _fixAsked = _ceiling = false;
             _crosshair.SetActive(_step != Step.None);
             DropAim();
             RefreshBars();
@@ -273,15 +351,24 @@ namespace XrInterior.Mobile
         private void FillFixBar()
         {
             bool second = _fixCorner >= 0;
-            string hint = second ? (_corners.Count > 0 ? "Теперь наведите на ВТОРОЙ угол, который отметили." : "Если стены ещё повёрнуты криво, наведите на другой настоящий угол, подальше.") + " Если всё ровно, нажмите «Готово»."
+            string hint = _ceiling ? (second ? "Если стены ещё повёрнуты криво, наведите на другой угол под потолком. Если всё ровно, нажмите «Готово»."
+                    : _corners.Count > 0 ? "Наведите крестик на ПЕРВЫЙ угол, который отметили, но вверху, под потолком." : "Наведите крестик на любой угол под потолком.")
+                : second ? (_corners.Count > 0 ? "Теперь наведите на ВТОРОЙ угол, который отметили." : "Если стены ещё повёрнуты криво, наведите на другой настоящий угол, подальше.") + " Если всё ровно, нажмите «Готово»."
                 : _fixAsked && _corners.Count == 0 ? "Телефон терял место. Если контур съехал, наведите крестик на любой настоящий угол."
                 : _corners.Count > 0 ? "Телефон потерял место. С середины комнаты наведите крестик на ПЕРВЫЙ угол, который отметили. Близко не подходите."
                 : "С середины комнаты наведите крестик на любой настоящий угол, где стены сходятся с полом, и нажмите кнопку. Близко не подходите.";
             MobileUi.Label(_bottom, hint, 36, Color.white, FontStyle.Normal, TextAnchor.MiddleCenter);
             _live = MobileUi.Label(_bottom, " ", 40, MobileUi.AccentText, FontStyle.Bold, TextAnchor.MiddleCenter);
             if (!string.IsNullOrEmpty(_alignMessage)) MobileUi.Label(_bottom, _alignMessage, 36, Problem, FontStyle.Bold, TextAnchor.MiddleCenter);
+            FillCeilingButton();
             if (_corners.Count == 0 && !second)
+            {
+                MobileUi.Label(_bottom, "Вблизи всё ровно, а издалека контур ближе стены? Нажимайте «Пол выше».", 30, MobileUi.Dim, FontStyle.Normal, TextAnchor.MiddleCenter);
+                RectTransform floor = MobileUi.Row(_bottom);
+                MobileUi.Button(floor, "Пол ниже", () => _ar.MoveFloor(-0.02f), false, 96f, "down");
+                MobileUi.Button(floor, "Пол выше", () => _ar.MoveFloor(0.02f), false, 96f, "up");
                 MobileUi.Choice(_bottom, _moveRoom ? "Один палец поворачивает, два двигают" : "Подвинуть пальцами", () => { _moveRoom = !_moveRoom; RefreshBars(); }, _moveRoom, "move");
+            }
             RectTransform row = MobileUi.Row(_bottom);
             if (second) MobileUi.Button(row, "Готово", () => { _alignMessage = null; StopFix(); });
             else if (_corners.Count > 0) MobileUi.Button(row, "Углы заново", () => { StopAlign(); StartAlign(true); });
@@ -295,10 +382,10 @@ namespace XrInterior.Mobile
         {
             if (_corners.Count > 0 && Flat(point - _corners[_corners.Count - 1]).magnitude < 0.15f) return;   // нажали два раза
             GameObject dot = Mark("Угол " + (_corners.Count + 1), PrimitiveType.Cylinder, new Vector3(0.10f, 0.004f, 0.10f));
-            dot.transform.localPosition = point;
+            dot.transform.localPosition = Shown(point);
             GameObject wall = Mark("Стена", PrimitiveType.Cube, Vector3.one);
             wall.SetActive(_corners.Count > 0);
-            if (_corners.Count > 0) Stretch(wall, _corners[_corners.Count - 1], point);
+            if (_corners.Count > 0) Stretch(wall, Shown(_corners[_corners.Count - 1]), Shown(point));
             _cornerMarks.Add(dot);
             _cornerMarks.Add(wall);
             _corners.Add(point);
@@ -309,6 +396,7 @@ namespace XrInterior.Mobile
         private void RemoveCorner()
         {
             if (_step == Step.FarWall) { _step = Step.Corner; RefreshBars(); return; }
+            if (_askCeiling) { _askCeiling = false; RefreshBars(); return; }
             if (_corners.Count == 0) return;
             _corners.RemoveAt(_corners.Count - 1);
             for (int i = 0; i < 2; i++)
@@ -385,6 +473,11 @@ namespace XrInterior.Mobile
                 GameObject wall = Mark("Стена", PrimitiveType.Cube, Vector3.one);
                 Stretch(wall, new Vector3(a.X, 0f, a.Z), new Vector3(b.X, 0f, b.Z));
                 _outline.Add(wall);
+                if (_ceilingY <= 0f) continue;   // под потолком контур не закрыт мебелью, по нему легче проверить стены
+                GameObject top = Mark("Стена под потолком", PrimitiveType.Cube, Vector3.one);
+                float y = _ceilingY - 0.02f;
+                Stretch(top, new Vector3(a.X, y, a.Z), new Vector3(b.X, y, b.Z));
+                _outline.Add(top);
             }
         }
 
@@ -642,14 +735,18 @@ namespace XrInterior.Mobile
                 : _step == Step.CheckEnd ? "Теперь обойдите комнату, вернитесь и наведите крестик на ту же самую точку."
                 : _step == Step.LeftCorner ? "Встаньте лицом к стене, в паре метров от неё. Наведите крестик на её ЛЕВЫЙ угол, где стены сходятся с полом."
                 : _step == Step.RightCorner ? "Теперь на ПРАВЫЙ угол той же стены. Подходить не нужно, поверните телефон."
+                : _askCeiling ? "Теперь наведите на ТОТ ЖЕ угол, который отметили последним, но вверху, под самым потолком. Так телефон узнает высоту потолка."
+                : _ceiling && _step == Step.FarWall ? "Наведите крестик туда, где ПРОТИВОПОЛОЖНАЯ стена сходится с потолком, в любом месте."
+                : _ceiling && _step == Step.Corner ? "Наводите крестик на углы вверху, где стены сходятся с потолком. Идите по порядку, мебель не мешает."
+                : _ceiling && _step == Step.Window ? (_windowEdge != null ? "Теперь на потолок над другим краем этого же окна." : "Окна: наведите крестик на потолок над одним краем окна, потом над другим.")
                 : _step == Step.Window ? _windowEdge != null ? "Теперь наведите на другой край этого же окна."
                     : "Окна: наведите крестик на пол под одним краем окна, потом под другим. Шкафы их не загородят."
                 : _step == Step.Door ? "Теперь дверь: наведите крестик на пол под ней. Зелёный квадрат останется свободным."
                 : _step == Step.FarWall ? "Повернитесь и наведите крестик на пол у ПРОТИВОПОЛОЖНОЙ стены, в любом месте."
-                : n == 0 ? "Встаньте посередине комнаты и оттуда наведите крестик на любой угол, где стены сходятся с полом. Подходить к углам не нужно. Проверьте число ниже: если до пола на самом деле не столько, поводите телефоном над полом."
+                : n == 0 ? "Встаньте посередине комнаты и оттуда наведите крестик на угол, который ВИДЕН у пола. Подходить к углам не нужно. Проверьте число ниже: если до пола на самом деле не столько, поводите телефоном над полом."
                 : n == 1 ? "Теперь соседний угол. Не подходите к нему: медленно поверните телефон и наведите издалека."
                 : n == 2 ? "Комната прямоугольная - нажмите кнопку ниже. Если есть ниши или она Г-образная, отмечайте углы дальше."
-                : "Отмечайте все углы подряд, и ниши, и выступы. Угол закрыт мебелью - цельтесь туда, где он был бы на полу, а не в стену над ней.";
+                : "Отмечайте все углы подряд, и ниши, и выступы. Угол закрыт мебелью - нажмите «По потолку».";
             string step = StepName();
             if (step != null) MobileUi.Label(_bottom, step, 30, MobileUi.AccentText, FontStyle.Bold, TextAnchor.MiddleCenter);
             MobileUi.Label(_bottom, hint, 36, Color.white, FontStyle.Normal, TextAnchor.MiddleCenter);
@@ -660,9 +757,10 @@ namespace XrInterior.Mobile
                 MobileUi.Button(_bottom, "Контур съехал? Поправить", StartFix, false, 96f, "undo");
             }
             _live = MobileUi.Label(_bottom, " ", 40, MobileUi.AccentText, FontStyle.Bold, TextAnchor.MiddleCenter);
-            if (_step == Step.Corner && n == 2)
+            FillCeilingButton();
+            if (_step == Step.Corner && n == 2 && !_askCeiling)
                 MobileUi.Button(_bottom, "Комната прямоугольная", () => { _step = Step.FarWall; RefreshBars(); }, false, 110f, "template");
-            if (_step == Step.Corner && n >= 4) MobileUi.Button(_bottom, "Готово, это все углы: " + n, FinishCorners, false, 110f, "check");
+            if (_step == Step.Corner && n >= 4 && !_askCeiling) MobileUi.Button(_bottom, "Готово, это все углы: " + n, FinishCorners, false, 110f, "check");
             RectTransform row = MobileUi.Row(_bottom);
             if (_step == Step.Door)
             {
@@ -737,16 +835,24 @@ namespace XrInterior.Mobile
             if (_fixing)
             {
                 Vector3 at;
-                bool ok = _ar.TryAim(out at);
+                bool ok = Aim(out at);
                 Dot(ok, at);
-                _live.text = ok ? "Можно нажимать" : "Наведите крестик ниже, на пол";
+                _live.text = ok ? "Можно нажимать" : Lower;
                 WarnClose(ok, at);
                 return;
             }
             if (_step == Step.None) { _live.text = "Телефон в " + M(_ar.PhoneHeight) + " от пола"; return; }
 
             Vector3 point;
-            bool aim = _ar.TryAim(out point);
+            if (_askCeiling)
+            {
+                float height;
+                bool ready = TryCeiling(out height);
+                _live.color = MobileUi.AccentText;
+                _live.text = ready ? "Потолок " + M(height) : "Наведите выше, на тот же угол под потолком";
+                return;
+            }
+            bool aim = Aim(out point);
             UpdateStep(aim, point);
             WarnClose(aim, point);
         }
@@ -754,6 +860,8 @@ namespace XrInterior.Mobile
         // Вплотную к углу камера видит только гладкую стену, и ARCore теряет место через пару секунд после отметки:
         // в записях с Xiaomi 15T от 29 декабря все сбои были после отметок ближе полуметра и ни одного - издалека.
         private const float TooClose = 0.7f;
+
+        private string Lower { get { return _ceiling ? "Наведите крестик выше, на потолок" : "Наведите крестик ниже, на пол"; } }
 
         private void WarnClose(bool aim, Vector3 point)
         {
@@ -768,7 +876,7 @@ namespace XrInterior.Mobile
             if (_step == Step.CheckStart || _step == Step.CheckEnd)
             {
                 Dot(aim, point);
-                _live.text = !aim ? "Наведите крестик ниже, на пол" : FloorText();
+                _live.text = !aim ? Lower : FloorText();
                 return;
             }
             if (_step == Step.Door) { UpdateDoor(aim, point); return; }
@@ -776,7 +884,7 @@ namespace XrInterior.Mobile
             {
                 Dot(aim, point);
                 if (_line != null) _line.SetActive(false);
-                _live.text = !aim ? "Наведите крестик ниже, на пол" : _marked.Count == 0 ? "Можно отмечать" : "Отмечено окон: " + _marked.Count;
+                _live.text = !aim ? Lower : _marked.Count == 0 ? "Можно отмечать" : "Отмечено окон: " + _marked.Count;
                 return;
             }
             Dot(aim, point);
@@ -784,7 +892,7 @@ namespace XrInterior.Mobile
             if (_step == Step.LeftCorner || (_step == Step.Corner && _corners.Count == 0))
             {
                 if (_line != null) _line.SetActive(false);
-                _live.text = !aim ? "Наведите крестик ниже, на пол" : FloorText();
+                _live.text = !aim ? Lower : FloorText();
                 return;
             }
             if (_step == Step.FarWall)
@@ -793,15 +901,15 @@ namespace XrInterior.Mobile
                 RoomAlignment.FaceViewer(ref left, ref right, Viewer);
                 float depth = aim ? RoomFit.Depth(left, right, Plan(point)) : 0f;
                 if (_line != null) _line.SetActive(false);
-                _live.text = !aim ? "Наведите крестик ниже, на пол" : depth < 0.8f ? "Это слишком близко к первой стене" : "До стены " + M(depth);
+                _live.text = !aim ? Lower : depth < 0.8f ? "Это слишком близко к первой стене" : "До стены " + M(depth);
                 return;
             }
             if (_line == null) _line = Mark("Стена", PrimitiveType.Cube, Vector3.one);
             Vector3 from = _step == Step.Window ? _windowEdge.Value : _step == Step.Corner ? _corners[_corners.Count - 1] : _left, d = Flat(point - from);
             _line.SetActive(aim && d.magnitude > 0.05f);
-            _live.text = aim ? (_step == Step.Window ? "Ширина окна " : "Длина стены ") + M(d.magnitude) : "Наведите крестик ниже, на пол";
+            _live.text = aim ? (_step == Step.Window ? "Ширина окна " : "Длина стены ") + M(d.magnitude) : Lower;
             if (!_line.activeSelf) return;
-            Stretch(_line, from, point);
+            Stretch(_line, Shown(from), Shown(point));
         }
 
         // Квадрат, который останется свободным: сам прилипает к ближайшей стене.
@@ -814,7 +922,7 @@ namespace XrInterior.Mobile
                 _view.Paint(_aimMark, ZoneColor);
             }
             _aimMark.SetActive(spot != null);
-            _live.text = aim ? "Можно отмечать" : "Наведите крестик ниже, на пол";
+            _live.text = aim ? "Можно отмечать" : Lower;
             if (spot == null) return;
             Lay(_aimMark, spot.Clear);
         }
@@ -823,7 +931,7 @@ namespace XrInterior.Mobile
         {
             if (_aimMark == null) _aimMark = Mark("Прицел на полу", PrimitiveType.Cylinder, new Vector3(0.06f, 0.004f, 0.06f));
             _aimMark.SetActive(aim);
-            if (aim) _aimMark.transform.localPosition = point;
+            if (aim) _aimMark.transform.localPosition = Shown(point);
         }
 
         // Кладёт на пол прямоугольник по четырём углам.

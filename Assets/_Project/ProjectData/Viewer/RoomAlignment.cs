@@ -133,11 +133,12 @@ namespace XrInterior.ProjectData
         /// под настоящим полом, иногда большой.
         /// </summary>
         public const float MaxBelowPhone = 1.9f;
-        private const float MinArea = 0.3f, BigEnough = 0.4f;
+        private const float MinArea = 0.3f, BigEnough = 0.4f, SameFloor = 0.08f;
 
         /// <summary>
         /// Пол - самая низкая из больших плоскостей. Просто самую большую брать нельзя: в маленькой комнате это бывает кровать.
         /// Просто самую низкую тоже: отражения в блестящем полу дают маленькие ложные плоскости под ним.
+        /// Настоящий пол ARCore часто видит кусками на разной высоте: берём среднюю, иначе пол всегда ниже настоящего.
         /// </summary>
         public static bool TryChoose(IList<FoundPlane> planes, float phoneY, out float floorY)
         {
@@ -151,7 +152,16 @@ namespace XrInterior.ProjectData
                 floorY = p.Y;
                 found = true;
             }
-            return found;
+            if (!found) return false;
+            float sum = 0f, area = 0f;
+            foreach (FoundPlane p in planes)
+            {
+                if (!IsCandidate(p, phoneY) || p.Y < floorY || p.Y > floorY + SameFloor) continue;
+                sum += p.Y * p.Area;
+                area += p.Area;
+            }
+            floorY = sum / area;
+            return true;
         }
 
         private static bool IsCandidate(FoundPlane p, float phoneY) { return p.Area >= MinArea && phoneY - p.Y >= MinBelowPhone && phoneY - p.Y <= MaxBelowPhone; }

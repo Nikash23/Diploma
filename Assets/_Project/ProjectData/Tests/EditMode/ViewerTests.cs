@@ -22,6 +22,46 @@ namespace XrInterior.ProjectData.Tests
         private static float Area(IEnumerable<WallPiece> pieces) { return pieces.Sum(p => p.Width * p.Height); }
 
         // Обе комнаты отмечены на телефоне 29 декабря. Четвёртый угол закрыт мебелью, контур уезжал с верных углов на 13-27 см.
+        // ARCore видит один и тот же пол кусками на разной высоте: берётся середина, а не самый низкий кусок.
+        [Test]
+        public void Floor_IsAverageOfItsPieces()
+        {
+            float y;
+            var planes = new System.Collections.Generic.List<FoundPlane> { new FoundPlane(-1.36f, 3f), new FoundPlane(-1.42f, 3f), new FoundPlane(-0.9f, 4f) };
+            Assert.IsTrue(FloorPick.TryChoose(planes, 0f, out y));
+            Assert.AreEqual(-1.39f, y, 0.001f);
+        }
+
+        // Комната 3.2 x 3.4, потолок 2.7. Один угол виден у пола, остальные отмечены по потолку.
+        [Test]
+        public void Ceiling_GivesSameCornersAsFloor()
+        {
+            float x = 1.5f, y = 1.35f, z = 1.7f, height;
+            var seen = new PlanPoint(0f, 0f);
+            // Рука дрожит: луч уходит на 2 градуса вбок от нужного угла.
+            PlanPoint aside = RoomAlignment.Rotate(new PlanPoint(-x, -z), 2f);
+            Assert.IsTrue(CeilingAim.TryHeight(x, y, z, aside.X, 2.7f - y, aside.Z, seen, out height));
+            Assert.AreEqual(2.7f, height, 0.01f);
+            foreach (PlanPoint corner in new[] { new PlanPoint(3.2f, 0f), new PlanPoint(3.2f, 3.4f), new PlanPoint(0f, 3.4f) })
+            {
+                PlanPoint p;
+                Assert.IsTrue(CeilingAim.TryPoint(x, y, z, (corner.X - x) * 0.3f, (2.7f - y) * 0.3f, (corner.Z - z) * 0.3f, height, out p));
+                Assert.Less(PlanGeometry.Dist(p.X, p.Z, corner.X, corner.Z), 0.02f);
+            }
+        }
+
+        [Test]
+        public void Ceiling_WrongAimIsRefused()
+        {
+            float height;
+            PlanPoint p;
+            var corner = new PlanPoint(0f, 0f);
+            Assert.IsFalse(CeilingAim.TryHeight(2f, 1.3f, 0f, 1f, 0.7f, 0f, corner, out height), "смотрит в другую сторону");
+            Assert.IsFalse(CeilingAim.TryHeight(2f, 1.3f, 0f, -1f, 0.1f, 0f, corner, out height), "это не потолок, а середина стены");
+            Assert.IsFalse(CeilingAim.TryHeight(0.3f, 1.3f, 0f, -1f, 4f, 0f, corner, out height), "слишком близко к углу");
+            Assert.IsFalse(CeilingAim.TryPoint(0f, 1.3f, 0f, 1f, -0.5f, 0f, 2.7f, out p), "смотрит в пол");
+        }
+
         [Test]
         public void RealRoom_OutlineGoesThroughMarkedCorners_HiddenCornerIsIgnored()
         {
