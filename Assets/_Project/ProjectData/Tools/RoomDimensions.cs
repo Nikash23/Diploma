@@ -86,6 +86,17 @@ namespace XrInterior.ProjectData
             };
         }
 
+        /// <summary>Контур пола между стенами, отодвинутый от них внутрь на gap метров (для рамки выбора).</summary>
+        public static List<PlanPoint> Inset(Project project, Room room, float gap)
+        {
+            IList<PlanPoint> boundary = room.Boundary;
+            int n = boundary.Count;
+            var shift = new List<float>(n);   // Offset сдвигает сторону на половину толщины стены
+            for (int i = 0; i < n; i++)
+                shift.Add(SideThicknessOf(project, room, boundary[i], boundary[(i + 1) % n]) + gap * 2f);
+            return Offset(boundary, shift);
+        }
+
         /// <summary>Короткая сводка для меню: «7,80 × 5,80 м, высота 2,70 м».</summary>
         public string Summary()
         {

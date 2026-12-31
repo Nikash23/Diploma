@@ -60,6 +60,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private void BuildProjectsScreen(MenuModel menu, bool hasProject)
         {
             menu.Wide = true;
+            menu.Full = true;
             menu.Page = TabProjects + "/" + (_wizard ? _step.ToString() : _kbTarget.ToString());   // новый экран - прокрутка с начала
             if (hasProject) menu.Head.Add(MenuBlock.Button("К редактору", () => OpenTab(TabEdit)).WithIcon("select").Wide(212f));
 

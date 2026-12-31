@@ -39,6 +39,16 @@ namespace XrInterior.ProjectData.UnityIntegration
             Face(material, new Vector3(min.x, min.y, max.z), new Vector3(0f, 0f, min.z - max.z), new Vector3(max.x - min.x, 0f, 0f));
         }
 
+        /// <summary>Горизонтальный треугольник, видимый сверху (up) или снизу. Порядок точек любой.</summary>
+        public void Flat(int material, Vector3 a, Vector3 b, Vector3 c, bool up)
+        {
+            float turn = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z);   // больше нуля - по часовой стрелке, если смотреть сверху
+            int i = _v.Count;
+            _v.Add(a); _v.Add(b); _v.Add(c);
+            for (int k = 0; k < 3; k++) _n.Add(up ? Vector3.up : Vector3.down);
+            _t[material].AddRange((turn > 0f) == up ? new[] { i, i + 1, i + 2 } : new[] { i, i + 2, i + 1 });
+        }
+
         private void Face(int material, Vector3 corner, Vector3 up, Vector3 right)
         {
             int i = _v.Count;

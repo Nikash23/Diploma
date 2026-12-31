@@ -379,6 +379,7 @@ namespace XrInterior.EditorXR
             pick.hoverEntered.AddListener(args => LogRay("луч навёлся на " + what));
             pick.selectEntered.AddListener(args =>
             {
+                if (_preview.RoomHidden) return;   // открыт экран проектов, от комнаты виден только пол
                 if (TryMeasure(args)) return;
                 if (!_preview.IsEditable(roomId))
                 {

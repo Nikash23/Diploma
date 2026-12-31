@@ -1,4 +1,5 @@
-// Экраны редактора (Figma, Q-10 … Q-18, Q-20). Раскладка как в Figma: сверху строка с названием, VR/MR, отменой,
+// Экраны редактора (Figma, Q-10 … Q-18, Q-20). Обычно на виду одна полоска с главными кнопками (Bar), она раскрывается
+// в полную раскладку, как в Figma: сверху строка с названием, VR/MR, отменой,
 // главным меню и сохранением; слева шесть инструментов; справа разделы; открытый раздел - отдельное окно справа.
 // Снизу полоска: сообщение и действия с выбранным предметом, стеной или группой.
 // Здесь только описание блоков меню; сами действия - в остальных частях ProjectPreview и в EditorTools.
@@ -73,6 +74,12 @@ namespace XrInterior.ProjectData.UnityIntegration
             menu.Sections.Add(SectionButton(TabLayers, "Слои", "layers"));
             menu.Sections.Add(SectionButton(TabVariants, "Варианты", "variants"));
 
+            // Свёрнутая полоска: только то, что нужно чаще всего. Остальное - в раскрытом виде.
+            menu.Bar.AddRange(menu.Sections);
+            menu.Bar.Add(MenuBlock.Button("Измерить", () => PickTool(_measure.Active ? ToolSelect : ToolMeasure), true, _measure.Active).WithIcon("measure"));
+            menu.Bar.Add(MenuBlock.Button("Отменить", UndoAction, ui.CanUndo).WithIcon("undo"));
+            menu.Bar.Add(MenuBlock.Button("Повторить", RedoAction, ui.CanRedo).WithIcon("redo"));
+
             menu.ClosePage = () => OpenTab(TabEdit);
             switch (_tab)
             {
@@ -99,7 +106,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private MenuBlock SectionButton(string tab, string title, string icon)
         {
             string t = tab;
-            return MenuBlock.Button(title, () => OpenTab(t), true, _tab == tab).WithIcon(icon);
+            return MenuBlock.Button(title, () => OpenTab(_tab == t ? TabEdit : t), true, _tab == tab).WithIcon(icon);   // повторное нажатие закрывает
         }
 
         private MenuBlock ToolButton(string tool, string title, string icon)
@@ -184,10 +191,6 @@ namespace XrInterior.ProjectData.UnityIntegration
                         MenuBlock.Label(ui.SelectionLabel).Wide(1f),
                         MenuBlock.Button("Материал", () => OpenTab(TabMaterials)).WithIcon("materials").Wide(190f),
                         IconButton("close", "Снять выбор", _selection.Clear)));
-                    break;
-                default:
-                    if (_tab == TabEdit && m.Count == 0)
-                        m.Add(MenuBlock.Label("Наведите луч на предмет, стену, пол или потолок и нажмите триггер."));
                     break;
             }
         }
@@ -564,6 +567,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (id == null) return;
             int before = _projects.Current.Objects.Count;
             AddItem(id);
+            if (_projects.Current.Objects.Count > before) OpenTab(TabEdit);   // предмет поставлен - каталог больше не закрывает комнату
             // Есть вопрос «оставить или вернуть» - материал не трогаем: он бы снял вопрос.
             if (_projects.Current.Objects.Count == before || _pickedMaterial == null || ConfirmPending) return;
             PlacedObject added = SelectedObject();

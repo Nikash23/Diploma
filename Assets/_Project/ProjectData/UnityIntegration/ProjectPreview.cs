@@ -145,7 +145,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public bool strictReality = false;
 
         /// <summary>Версия редактора B: видна в шапке меню, чтобы в шлеме было понятно, какая сборка стоит.</summary>
-        public const string EditorVersion = "B v12 от 31.12";
+        public const string EditorVersion = "B v13 от 01.01";
 
         private IRealityCollisionChecker _externalReality;
 
@@ -445,6 +445,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             _markers.Clear();
             _wallViews.Clear();
             _openingViews.Clear();
+            _floorViews.Clear();
+            _asleep.Clear();
             if (_viewRoot != null) Destroy(_viewRoot);
             _viewRoot = new GameObject("Предпросмотр");
             _viewRoot.transform.SetParent(transform, false);
@@ -465,8 +467,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             {
                 DrawFloor(r, showArchitecture && !GhostInMr(r.State));
                 if (showCeiling && showArchitecture && !GhostInMr(r.State)) DrawCeiling(r);
-                MakeRoomOutline(r.Id + "#" + EditorSelection.PartFloor, r, r.Elevation + 0.012f);
-                MakeRoomOutline(r.Id + "#" + EditorSelection.PartCeiling, r, r.Elevation + r.Height - 0.012f);
+                MarkRoomPart(r, EditorSelection.PartFloor);
+                MarkRoomPart(r, EditorSelection.PartCeiling);
                 foreach (PlanPoint pt in r.Boundary)
                 {
                     minX = Mathf.Min(minX, pt.X); maxX = Mathf.Max(maxX, pt.X);
@@ -486,8 +488,46 @@ namespace XrInterior.ProjectData.UnityIntegration
                     new Color(0.5f, 0.5f, 0.55f));
 
             OnSelectionChanged(_selection.Key);
+            if (_roomHidden) ShowRoom(false);
             if (frameCamera && !_framed && p.Rooms.Count > 0) FrameCamera(minX, maxX, minZ, maxZ);
             if (ViewRebuilt != null) ViewRebuilt();
+        }
+
+        // ---------- комната за экраном проектов ----------
+
+        private readonly List<GameObject> _floorViews = new List<GameObject>();
+        private readonly List<Collider> _asleep = new List<Collider>();   // выключены, пока комната спрятана
+        private bool _roomHidden;
+
+        /// <summary>true - открыт экран проектов: видно только пол, стены и мебель спрятаны и луч за них не цепляется.</summary>
+        public bool RoomHidden
+        {
+            get { return _roomHidden; }
+            set
+            {
+                if (_roomHidden == value) return;
+                _roomHidden = value;
+                ShowRoom(!value);
+            }
+        }
+
+        private void ShowRoom(bool on)
+        {
+            if (_viewRoot == null) return;
+            foreach (Renderer part in _viewRoot.GetComponentsInChildren<Renderer>(true))
+                if (!_floorViews.Contains(part.gameObject)) part.forceRenderingOff = !on;
+            if (on)
+            {
+                foreach (Collider c in _asleep) if (c != null) c.enabled = true;
+                _asleep.Clear();
+                return;
+            }
+            foreach (Collider c in _viewRoot.GetComponentsInChildren<Collider>(true))
+            {
+                if (!c.enabled || _floorViews.Contains(c.gameObject)) continue;   // пол держит пользователя
+                c.enabled = false;
+                _asleep.Add(c);
+            }
         }
 
         private static float BaseY(Wall w, Dictionary<string, Room> rooms)
@@ -505,30 +545,17 @@ namespace XrInterior.ProjectData.UnityIntegration
             parts.Add(part);
         }
 
-        // Рамка выбора пола или потолка: тонкая голубая линия вдоль стен, чуть отодвинутая внутрь комнаты, чтобы не прятаться в стене.
-        private void MakeRoomOutline(string key, Room r, float y)
+        // Выбранный пол или потолок: рамка вдоль стен и лёгкая заливка, как у стены. Контур комнаты идёт по осям стен,
+        // поэтому рамка отступает на половину толщины стены: иначе она рисуется внутри стен и её не видно.
+        private void MarkRoomPart(Room r, string part)
         {
-            var group = new GameObject("Выбран");
-            group.transform.SetParent(_viewRoot.transform, false);
-
-            IList<PlanPoint> boundary = r.Boundary;
-            int n = boundary.Count;
-            for (int i = 0; i < n; i++)
-            {
-                PlanPoint from = boundary[i];
-                PlanPoint to = boundary[(i + 1) % n];
-                Vector3 edge = new Vector3(to.X - from.X, 0f, to.Z - from.Z);
-                float len = edge.magnitude;
-                if (len < 0.05f) continue;
-
-                Vector3 dir = edge / len;
-                Vector3 inward = new Vector3(-dir.z, 0f, dir.x);
-                float midX = (from.X + to.X) / 2f;
-                float midZ = (from.Z + to.Z) / 2f;
-                if (!PlanGeometry.Contains(boundary, midX + inward.x * 0.3f, midZ + inward.z * 0.3f)) inward = -inward;
-                SelectionLook.RoomEdge(group.transform, new Vector3(midX, y, midZ) + inward * 0.05f, dir, Mathf.Max(0.05f, len - 0.1f));
-            }
-            Mark(key, group);
+            if (r.Boundary == null || r.Boundary.Count < 3) return;
+            bool floor = part == EditorSelection.PartFloor;
+            Project p = _projects.Current;
+            var plan = new List<Vector2>();
+            foreach (PlanPoint pt in r.Boundary) plan.Add(new Vector2(pt.X, pt.Z));
+            Mark(r.Id + "#" + part, SelectionLook.RoomPart(_viewRoot.transform, r.Boundary, Triangulate(plan),
+                RoomDimensions.Inset(p, r, 0.03f), RoomDimensions.Inset(p, r, 0.055f), floor ? r.Elevation : r.Elevation + r.Height, floor));
         }
 
         // Стена: корень стоит в середине стены на уровне 0 и повёрнут вдоль неё (к нему крепится хват в VR),
@@ -831,6 +858,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             go.transform.localScale = Vector3.one;
             DestroyImmediate(go.GetComponent<Collider>());   // сразу, чтобы лишний коллайдер куба не попал в XR-надстройку
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            if (part == EditorSelection.PartFloor) _floorViews.Add(go);
             if (solid) go.AddComponent<MeshCollider>().sharedMesh = mesh;   // твёрдый пол: на нём стоит XR-риг
             ContentLibrary.Apply(go.GetComponent<Renderer>(), materialId, color, Vector2.one);
             if (!visible)

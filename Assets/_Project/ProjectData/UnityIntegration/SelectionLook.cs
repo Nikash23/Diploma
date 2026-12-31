@@ -1,7 +1,8 @@
 // Как выглядит выбранное: голубые тонкие рамки и контур вместо прежних жёлтых полос и кубиков.
 //  - предмет: контур по форме модели и рамка с подсветкой на полу под ним;
 //  - стена: тонкая рамка по краю и лёгкая голубая заливка с обеих сторон;
-//  - дверь и окно: рамка вокруг проёма.
+//  - дверь и окно: рамка вокруг проёма;
+//  - пол и потолок: линия вдоль стен и заливка.
 // Коллайдеров нет, чтобы не мешать лучу и хвату.
 
 using System.Collections.Generic;
@@ -118,15 +119,27 @@ namespace XrInterior.ProjectData.UnityIntegration
             return Make("Выбран", view, s);
         }
 
-        /// <summary>Полоса по краю пола или потолка: от a до b вдоль стены.</summary>
-        public static void RoomEdge(Transform group, Vector3 middle, Vector3 direction, float length)
+        /// <summary>
+        /// Пол или потолок: заливка по всему контуру и линия вдоль стен. triangles - разбиение контура boundary против часовой
+        /// стрелки на плане; outer и inner - края линии (точки по порядку, как у контура).
+        /// </summary>
+        public static GameObject RoomPart(Transform root, IList<PlanPoint> boundary, int[] triangles, IList<PlanPoint> outer, IList<PlanPoint> inner, float y, bool floor)
         {
             var s = new MeshShape();
-            s.Box(0, new Vector3(-0.0125f, -0.005f, -length / 2f), new Vector3(0.0125f, 0.005f, length / 2f));
-            GameObject go = Make("Метка", group, s);
-            go.transform.localPosition = middle;
-            go.transform.localRotation = Quaternion.LookRotation(direction, Vector3.up);
+            float lift = floor ? 1f : -1f;   // пол виден сверху, потолок - снизу
+            for (int i = 0; i + 2 < triangles.Length; i += 3)
+                s.Flat(1, At(boundary[triangles[i]], y + lift * 0.004f), At(boundary[triangles[i + 1]], y + lift * 0.004f), At(boundary[triangles[i + 2]], y + lift * 0.004f), floor);
+            float line = y + lift * 0.008f;
+            for (int i = 0, n = outer.Count; i < n; i++)
+            {
+                int k = (i + 1) % n;
+                s.Flat(0, At(outer[i], line), At(outer[k], line), At(inner[k], line), floor);
+                s.Flat(0, At(outer[i], line), At(inner[k], line), At(inner[i], line), floor);
+            }
+            return Make("Выбран", root, s);
         }
+
+        private static Vector3 At(PlanPoint p, float y) { return new Vector3(p.X, y, p.Z); }
 
         /// <summary>
         /// Предмет. Возвращает все части выделения (их включают и выключают вместе). model - модель или null: тогда рамка

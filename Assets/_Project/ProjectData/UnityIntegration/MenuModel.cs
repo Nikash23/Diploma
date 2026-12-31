@@ -216,6 +216,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public readonly List<MenuBlock> Modes = new List<MenuBlock>();    // VR и MR рядом с названием
         public readonly List<MenuBlock> Tools = new List<MenuBlock>();    // инструменты слева (иконка и подпись)
         public readonly List<MenuBlock> Sections = new List<MenuBlock>(); // разделы справа
+        public readonly List<MenuBlock> Bar = new List<MenuBlock>();      // кнопки свёрнутой полоски
         public readonly List<MenuBlock> Strip = new List<MenuBlock>();    // полоска снизу: сообщение и действия с выбранным
         public readonly List<MenuBlock> Bottom = new List<MenuBlock>();   // действия внизу, всегда на виду
         public readonly List<MenuBlock> Dialog = new List<MenuBlock>();   // окно поверх панели; пока оно открыто, остальное не нажимается
@@ -226,6 +227,9 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         /// <summary>Широкая панель (экраны проектов), а не узкая панель редактора.</summary>
         public bool Wide;
+
+        /// <summary>Экран проектов: большое окно, комната за ним спрятана.</summary>
+        public bool Full;
 
         /// <summary>Редактор: строка сверху, инструменты слева, разделы справа, страница отдельным окном.</summary>
         public bool Arc;
@@ -238,7 +242,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public bool SameAs(MenuModel other)
         {
             return other != null && Page == other.Page && Title == other.Title && Subtitle == other.Subtitle && Wide == other.Wide
-                && Arc == other.Arc && PageTitle == other.PageTitle
+                && Arc == other.Arc && Full == other.Full && MenuBlock.SameBlocks(Bar, other.Bar) && PageTitle == other.PageTitle
                 && MenuBlock.SameBlocks(Modes, other.Modes) && MenuBlock.SameBlocks(Tools, other.Tools)
                 && MenuBlock.SameBlocks(Sections, other.Sections) && MenuBlock.SameBlocks(Strip, other.Strip)
                 && MenuBlock.SameBlocks(Head, other.Head) && MenuBlock.SameBlocks(Bottom, other.Bottom) && MenuBlock.SameBlocks(Dialog, other.Dialog)
