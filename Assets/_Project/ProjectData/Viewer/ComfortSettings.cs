@@ -20,6 +20,12 @@ namespace XrInterior.ProjectData
         public float WindowDepth = 0.6f;
         /// <summary>Уже этого отметка окна считается случайной.</summary>
         public float NarrowestWindow = 0.3f;
+        /// <summary>Порядок: столы ближе этого считаются составленными вместе, а стол у стены - приставленным к ней.</summary>
+        public float Join = 0.08f;
+        /// <summary>Составленные столы совпадают сторонами хотя бы на эту долю, уступом не ставим.</summary>
+        public float JoinShare = 0.9f;
+        /// <summary>Сколько рабочих мест «стоит» каждая отдельная группа столов при выборе лучшего варианта.</summary>
+        public float GroupCost = 0.5f;
         /// <summary>Зазор между мебелью и стеной.</summary>
         public float WallGap = 0.05f;
         /// <summary>Шаг сетки, по которой ищется путь. Ширина прохода из-за неё может получиться меньше настоящей на один шаг, но не больше.</summary>

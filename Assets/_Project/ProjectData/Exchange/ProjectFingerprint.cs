@@ -114,13 +114,14 @@ namespace XrInterior.ProjectData
             var objects = new List<string>();
             foreach (PlacedObject o in p.Objects)
                 objects.Add("object|" + o.Id + "|" + o.CatalogId + "|" + V(o.Position) + "|" + A(o.Rotation.Y) + "|" + V(o.Scale)
-                    + "|" + o.Layer + "|" + o.GroupId + "|" + o.State + (o.Locked ? "|locked" : ""));
+                    + "|" + o.Layer + "|" + o.GroupId + "|" + o.State + (o.Locked ? "|locked" : "") + (o.LightOff ? "|off" : ""));
             AddSorted(lines, objects);
 
             var lights = new List<string>();
             foreach (ProjectLight l in p.Lights)
                 lights.Add("light|" + l.Id + "|" + l.Kind + "|" + V(l.Position) + "|" + F(l.Intensity) + "|" + l.Enabled + "|" + l.Layer);
             AddSorted(lines, lights);
+            if (p.Lighting != null) lines.Add("daylight|" + F(p.Lighting.Hour) + "|" + (p.Lighting.SunYaw.HasValue ? F(p.Lighting.SunYaw.Value) : ""));
 
             AddSorted(lines, MaterialLines(p));
 

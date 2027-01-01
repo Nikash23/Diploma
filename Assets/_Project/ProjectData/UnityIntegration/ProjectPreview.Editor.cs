@@ -16,6 +16,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private const string TabMaterials = "materials";
         private const string TabWalls = "walls";
         private const string TabOpenings = "openings";
+        private const string TabLight = "light";
 
         private const string ToolSelect = "select";
         private const string ToolMove = "move";
@@ -72,6 +73,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             menu.Sections.Add(SectionButton(TabProps, "Свойства", "settings"));
             menu.Sections.Add(SectionButton(TabMaterials, "Материалы", "materials"));
             menu.Sections.Add(SectionButton(TabLayers, "Слои", "layers"));
+            menu.Sections.Add(SectionButton(TabLight, "Свет", "light"));
             menu.Sections.Add(SectionButton(TabVariants, "Варианты", "variants"));
 
             // Свёрнутая полоска: только то, что нужно чаще всего. Остальное - в раскрытом виде.
@@ -87,6 +89,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 case TabProps: AddPropertiesPage(menu, ui); break;
                 case TabMaterials: menu.PageTitle = "Материалы"; AddMaterialsPage(menu, ui); break;
                 case TabLayers: menu.PageTitle = "Слои"; AddLayersPage(menu.Body); break;
+                case TabLight: menu.PageTitle = "Освещение"; AddLightPage(menu); break;
                 case TabVariants: menu.PageTitle = "Варианты"; AddVariantsPage(menu, ui); break;
                 case TabMeasure: menu.PageTitle = "Измерение"; AddMeasurePage(menu); break;
                 case TabWalls: menu.PageTitle = "Стены"; AddWallsPage(menu, ui); break;
@@ -218,6 +221,12 @@ namespace XrInterior.ProjectData.UnityIntegration
                 {
                     row.Add(MenuBlock.Button(text, () => RotateSelected(-angle)).WithIcon("rotate_l").Wide(112f));
                     row.Add(MenuBlock.Button(text, () => RotateSelected(angle)).WithIcon("rotate_r").Wide(112f));
+                }
+                if (LightingRules.IsLamp(o, _catalog))
+                {
+                    MenuBlock lamp = IconButton("light", o.LightOff ? "Включить" : "Выключить", () => SwitchLamps(new[] { id }, SelectedObject() != null && SelectedObject().LightOff));
+                    lamp.On = !o.LightOff;
+                    row.Add(lamp);
                 }
                 row.Add(IconButton("duplicate", "Дублировать", DuplicateSelected));
                 row.Add(IconButton("lock", "Закрепить на месте", () => SetObjectLocked(id, true)));
@@ -661,23 +670,61 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             List<MenuBlock> m = menu.Body;
             Project p = _projects.Current;
+            AddLayoutBlock(m);
+            m.Add(MenuBlock.Space());
+            m.Add(Title("Варианты планировки"));
+            m.Add(MenuBlock.Row(
+                MenuBlock.Button("Копия открытого", () => CreateVariant(true)).WithIcon("duplicate"),
+                MenuBlock.Button("Пустой", () => CreateVariant(false)).WithIcon("plus")));
             bool mayDraw = true;
             foreach (VariantUi v in ui.Variants)
             {
                 string id = v.Id;
-                MenuBlock card = MenuBlock.Card(v.Name, "Предметов: " + v.Objects + (v.Active ? " · открыт" : ""), v.Active,
+                MenuBlock card = MenuBlock.Card(v.Name, "Элементов мебели: " + v.Objects + (v.Active ? " · открыт" : ""), v.Active,
                     () => { if (_projects.Current.ActiveVariantId != id) SwitchVariant(id); });
                 card.Picture = VariantPicture(p, VariantRules.Find(p, id), ref mayDraw);
                 card.Icon = "variants";
                 card.Height = 124f;
                 m.Add(card);
             }
-            m.Add(MenuBlock.Row(
-                MenuBlock.Button("Копия открытого", () => CreateVariant(true)).WithIcon("duplicate"),
-                MenuBlock.Button("Пустой", () => CreateVariant(false)).WithIcon("plus")));
-            m.Add(MenuBlock.Label("Варианты отличаются расстановкой мебели. Стены, окна, двери и материалы общие. Нажмите на вариант, чтобы открыть его."));
+            m.Add(MenuBlock.Label("У каждого варианта своя мебель и свои материалы стен, пола и потолка. Сами стены, окна и двери общие. Нажмите на вариант, чтобы открыть его."));
             menu.Bottom.Add(MenuBlock.Row(
-                MenuBlock.Button("Удалить открытый вариант", DeleteActiveVariant, ui.Variants.Count > 1).As(MenuTone.Danger, "delete")));
+                MenuBlock.Button("Переименовать", () => StartKeyboard(KeyboardTarget.RenameVariant, ui.ActiveVariantName, _projects.Current.ActiveVariantId), ui.Variants.Count > 0).WithIcon("edit"),
+                MenuBlock.Button("Удалить", () => _deleteVariantId = _projects.Current.ActiveVariantId, ui.Variants.Count > 1)
+                    .As(MenuTone.Danger, "delete")));
+            AskDeleteVariant(menu, p);
+        }
+
+        private void RenameVariant(string id, string name)
+        {
+            Project p = _projects.Current;
+            Variant v = VariantRules.Find(p, id);
+            if (v == null || v.Name == name) return;
+            if (p.Variants.Exists(x => x.Id != id && x.Name == name)) { _status = "Вариант «" + name + "» уже есть. Выберите другое название."; return; }
+            _commands.Execute(new RenameVariantCommand(id, name));
+            _status = "Вариант переименован: «" + name + "».";
+        }
+
+        // Сколько мебели в варианте: без колонн и светильников.
+        private int FurnitureCount(Project p, Variant v)
+        {
+            int count = 0;
+            foreach (PlacedObject o in PlanPicture.ObjectsOf(p, v)) if (!StructureRules.IsStructure(o) && !LightingRules.IsLamp(o, _catalog)) count++;
+            return count;
+        }
+
+        private string _deleteVariantId;   // какой вариант просят удалить, ждём ответа
+
+        private void AskDeleteVariant(MenuModel menu, Project p)
+        {
+            if (_deleteVariantId == null) return;
+            Variant v = VariantRules.Find(p, _deleteVariantId);
+            if (v == null || p.ActiveVariantId != _deleteVariantId) { _deleteVariantId = null; return; }   // уже открыт другой
+            menu.Dialog.Add(MenuBlock.Status("Точно удалить вариант?"));
+            menu.Dialog.Add(MenuBlock.Label("«" + v.Name + "» пропадёт вместе со своей расстановкой. Остальные варианты останутся. Удаление можно вернуть кнопкой «Отменить» в меню."));
+            menu.Dialog.Add(MenuBlock.Row(
+                MenuBlock.Button("Оставить", () => _deleteVariantId = null).WithIcon("close"),
+                MenuBlock.Button("Удалить", () => { _deleteVariantId = null; DeleteActiveVariant(); }).As(MenuTone.Danger, "delete")));
         }
 
         private Texture VariantPicture(Project p, Variant v, ref bool mayDraw)

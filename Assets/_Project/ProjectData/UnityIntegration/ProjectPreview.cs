@@ -145,7 +145,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public bool strictReality = false;
 
         /// <summary>Версия редактора B: видна в шапке меню, чтобы в шлеме было понятно, какая сборка стоит.</summary>
-        public const string EditorVersion = "B v13 от 01.01";
+        public const string EditorVersion = "B v18 от 02.01";
 
         private IRealityCollisionChecker _externalReality;
 
@@ -260,6 +260,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         private void Update()
         {
             TickAutosave();
+            TickLayout();
+            TickLight();
             bool changed = false;
             // Все накопившиеся действия: нажатия меню и ответы долгих операций (скан). Раньше хранилось одно
             // действие, и ответ скана, пришедший вместе с нажатием, терялся («Сканирую комнату…» навсегда).
@@ -288,6 +290,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
         private void OnDestroy()
         {
+            RestoreLight();
             SaveNow();
             CleanStorage();
         }
@@ -487,6 +490,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 Box("Реальный стол (имитация)", _reality.Center, _reality.Size, Quaternion.identity,
                     new Color(0.5f, 0.5f, 0.55f));
 
+            ApplyLight();
             OnSelectionChanged(_selection.Key);
             if (_roomHidden) ShowRoom(false);
             if (frameCamera && !_framed && p.Rooms.Count > 0) FrameCamera(minX, maxX, minZ, maxZ);
@@ -686,7 +690,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             GameObject prefab = item != null ? ContentLibrary.GetPrefab(item.PrefabKey) : null;
             if (prefab != null && item.Placement == PlacementRule.Floor)
             {
-                model = Instantiate(prefab, root.transform, false);
+                model = ContentLibrary.Spawn(prefab, root.transform, item.Id);
                 model.name = "Модель";
                 model.transform.localScale = Vector3.Scale(model.transform.localScale, scale);
                 foreach (Collider c in model.GetComponentsInChildren<Collider>()) DestroyImmediate(c);   // хват - за блок
@@ -705,6 +709,16 @@ namespace XrInterior.ProjectData.UnityIntegration
                     }
                 }
                 body.GetComponent<Renderer>().enabled = false;   // блок остаётся только коллайдером
+            }
+            else
+            {
+                model = ItemLook.Draw(root.transform, item, scale, objectMaterial);
+                if (model != null) body.GetComponent<Renderer>().enabled = false;
+            }
+            if (item != null && item.CategoryId == LightingRules.Category && _projects.Current != null)
+            {
+                if (model == null) body.GetComponent<Renderer>().enabled = false;
+                DrawLamp(root.transform, LightingRules.LampOf(_projects.Current, o, item), item.Placement, localCenter, size, model == null);
             }
 
             // Пересечение: полупрозрачная красная оболочка чуть больше предмета, без коллайдера (луч проходит сквозь).
@@ -797,6 +811,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             go.transform.localScale = Vector3.one * 0.25f;
             Destroy(go.GetComponent<Collider>());
             ContentLibrary.Paint(go.GetComponent<Renderer>(), l.Enabled ? new Color(1f, 0.9f, 0.3f) : new Color(0.3f, 0.3f, 0.3f));
+            if (l.Enabled) AddBulb(new Lamp { From = l.Position, Down = l.Kind == LightKind.Spot, Power = 2f * l.Intensity, Range = 7f });
         }
 
         // Пол рисуется всегда: на нём стоит XR-риг. При скрытой архитектуре (B-13) он невидим и не выбирается лучом.
@@ -813,6 +828,19 @@ namespace XrInterior.ProjectData.UnityIntegration
             string ceilingMaterial = MaterialRules.GetMaterialId(_projects.Current, r.Id, MaterialSlots.Ceiling);
             Color color = ceilingMaterial != null ? MaterialColor(ceilingMaterial) : new Color(0.93f, 0.93f, 0.95f);
             DrawPlane(r, "Потолок ", r.Elevation + r.Height, false, color, false, EditorSelection.PartCeiling, true, ceilingMaterial);
+            // Между стеной и потолком солнце просвечивало полоской. Невидимые бруски по краю потолка дают там тень.
+            for (int i = 0; i < r.Boundary.Count; i++)
+            {
+                PlanPoint a = r.Boundary[i], b = r.Boundary[(i + 1) % r.Boundary.Count];
+                GameObject bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                bar.name = "Тень края потолка";
+                DestroyImmediate(bar.GetComponent<Collider>());
+                bar.transform.SetParent(_viewRoot.transform, false);
+                bar.transform.localPosition = new Vector3((a.X + b.X) / 2f, r.Elevation + r.Height + 0.06f, (a.Z + b.Z) / 2f);
+                bar.transform.localRotation = Quaternion.Euler(0f, Mathf.Atan2(b.X - a.X, b.Z - a.Z) * Mathf.Rad2Deg, 0f);
+                bar.transform.localScale = new Vector3(0.5f, 0.1f, PlanGeometry.Dist(a.X, a.Z, b.X, b.Z) + 0.5f);
+                bar.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+            }
         }
 
         // Плоскость по контуру помещения. facesUp = true: видна сверху (пол); false: видна снизу (потолок).
@@ -861,6 +889,8 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (part == EditorSelection.PartFloor) _floorViews.Add(go);
             if (solid) go.AddComponent<MeshCollider>().sharedMesh = mesh;   // твёрдый пол: на нём стоит XR-риг
             ContentLibrary.Apply(go.GetComponent<Renderer>(), materialId, color, Vector2.one);
+            // Потолок нарисован только снизу. Тень он даёт с обеих сторон, иначе солнце светило бы сквозь него.
+            go.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
             if (!visible)
             {
                 go.name += " (скрыт)";
@@ -989,7 +1019,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 foreach (Variant v in p.Variants)
                 {
                     bool active = v.Id == p.ActiveVariantId;
-                    ui.Variants.Add(new VariantUi { Id = v.Id, Name = v.Name, Objects = VariantRules.CountObjects(p, v), Active = active });
+                    ui.Variants.Add(new VariantUi { Id = v.Id, Name = v.Name, Objects = FurnitureCount(p, v), Active = active });
                     if (active) ui.ActiveVariantName = v.Name;
                 }
 
@@ -1168,10 +1198,10 @@ namespace XrInterior.ProjectData.UnityIntegration
                 return menu;
             }
 
-            if (_kbTarget == KeyboardTarget.ItemSearch)
+            if (_kbTarget == KeyboardTarget.ItemSearch || _kbTarget == KeyboardTarget.RenameVariant)
             {
                 menu.Wide = true;
-                menu.Page = "item-search";
+                menu.Page = "keyboard";
                 AddKeyboardScreen(menu);
                 return menu;
             }

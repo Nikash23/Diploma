@@ -97,6 +97,22 @@ namespace XrInterior.ProjectData
         public bool Locked { get; set; }
 
         public bool ShouldSerializeLocked() { return Locked; }
+
+        /// <summary>Светильник выключен (FR-114). У остальных предметов всегда false, в файл false не пишется.</summary>
+        public bool LightOff { get; set; }
+
+        public bool ShouldSerializeLightOff() { return LightOff; }
+    }
+
+    /// <summary>Время суток в проекте (FR-114).</summary>
+    public class ProjectLighting : ExtensibleEntity
+    {
+        /// <summary>Час от 0 до 24, дробный: 13.5 - это 13:30.</summary>
+        public float Hour { get; set; } = 13f;
+        /// <summary>Где солнце в 13:00, градусы от оси Z проекта. null - со стороны окон.</summary>
+        public float? SunYaw { get; set; }
+
+        public bool ShouldSerializeSunYaw() { return SunYaw.HasValue; }
     }
 
     /// <summary>Светильник проекта (FR-114). Назван ProjectLight, чтобы не путать с UnityEngine.Light.</summary>
@@ -152,6 +168,13 @@ namespace XrInterior.ProjectData
         public string Id { get; set; }
         public string Name { get; set; }
         public List<ObjectState> ObjectStates { get; set; } = new List<ObjectState>();
+        /// <summary>
+        /// Материалы стен, пола, потолка и мебели в этом варианте. У открытого варианта правда - в Project.MaterialOverrides,
+        /// сюда они записываются при уходе из него. null - файл старый, материалы были общими: действуют те же, что в проекте.
+        /// </summary>
+        public List<MaterialOverride> Materials { get; set; }
+
+        public bool ShouldSerializeMaterials() { return Materials != null; }
     }
 
     /// <summary>Привязка проекта к физическому пространству. Хранится отдельно от геометрии.</summary>

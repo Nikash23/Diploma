@@ -30,8 +30,8 @@ namespace XrInterior.ProjectData.Tests
         {
             CatalogService catalog = Load();
 
-            Assert.AreEqual(24, catalog.Search().Count);   // 20 + телевизор из моделей C + «Объект из скана»
-            Assert.AreEqual(4, catalog.Search(null, "seating").Count);
+            Assert.AreEqual(44, catalog.Search().Count);   // 24 + мебель для спальни, кухни, ванной и переговорной
+            Assert.AreEqual(5, catalog.Search(null, "seating").Count);
 
             var byText = catalog.Search("стул");
             Assert.AreEqual(2, byText.Count);

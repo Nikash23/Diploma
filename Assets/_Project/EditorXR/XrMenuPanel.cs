@@ -135,7 +135,7 @@ namespace XrInterior.EditorXR
         private const float SectionsWidth = 256f;     // разделы, когда страница закрыта
         private const float HeaderHeight = 88f;
         private const float RowTop = 104f;            // верх панелей под строкой
-        private const float StripWidth = 1000f;
+        private const float StripWidth = 1090f;
         private const float StageHeight = 940f;       // высота всей раскладки: по ней она ставится на руке
 
         // ---------- запуск ----------
@@ -259,7 +259,7 @@ namespace XrInterior.EditorXR
             Pad(_strip.Rect, 14);
             _strip.Rect.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            _dock = NewIsland("Положение панелей", 340f, 100f, 3, _stage, false);
+            _dock = NewIsland("Положение панелей", 380f, 100f, 3, _stage);
             AddVertical(_dock.Rect, 8f);
             Pad(_dock.Rect, 12);
             _dock.Rect.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -394,8 +394,10 @@ namespace XrInterior.EditorXR
         private void BuildDock()
         {
             Clear(_dock.Rect);
-            Text caption = MakeText(_dock.Rect, _arc ? "Полоска" : "Полоска в редакторе", 20, true, UiTheme.TextDim, TextAnchor.MiddleLeft);
-            caption.gameObject.AddComponent<LayoutElement>().minHeight = 28f;
+            RectTransform top = NewRow(_dock.Rect, TextAnchor.MiddleLeft, 8f);
+            Text caption = MakeText(top, _arc ? "Полоска" : "Полоска в редакторе", 22, true, UiTheme.TextDim, TextAnchor.MiddleLeft);
+            Share(caption.rectTransform, 1f);
+            MakeButton(top, "", UiTheme.Surface, UiTheme.Text, CloseDock, true, 56f, 56f, false, "close", "Закрыть окошко");
             AddPlaceButton("Ездить за мной", "move", PanelPlace.Follow);
             AddPlaceButton("Стоять на месте", "lock", PanelPlace.Stay);
             AddPlaceButton("Закрепить на руке", "panel", PanelPlace.Wrist);
@@ -1249,7 +1251,7 @@ namespace XrInterior.EditorXR
 
             RectTransform card = NewRect("Карточка окна", _dialog);
             card.anchorMin = card.anchorMax = card.pivot = new Vector2(0.5f, 0.5f);
-            card.sizeDelta = new Vector2(640f, 0f);
+            card.sizeDelta = new Vector2(Mathf.Min(640f, (_arc ? pageSize : wideSize).x - 32f), 0f);   // страница редактора уже
             AddVertical(card, 12f);
             card.GetComponent<VerticalLayoutGroup>().padding = new RectOffset(32, 32, 28, 28);
             card.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -1278,9 +1280,15 @@ namespace XrInterior.EditorXR
             else if (b.Tone == MenuTone.Primary) { back = UiTheme.Accent; ink = UiTheme.OnAccent; }
             else if (b.Tone == MenuTone.Danger) { back = UiTheme.DangerBack; ink = UiTheme.DangerText; }
 
-            Button button = MakeButton(parent, b.Text, back, ink, b.Enabled ? Click(b.Action) : null, b.Enabled, 64f,
+            Button button = MakeButton(parent, b.Text, back, ink, b.Enabled ? Click(b.Action) : null, b.Enabled, b.Text.Length > 0 && b.Note.Length > 0 ? 88f : 64f,
                 b.Width > 0f ? b.Width : -1f, false, b.Icon, b.Text.Length > 0 ? null : b.Note.Length > 0 ? b.Note : b.Icon);
-            if (b.On) AddOutline(button, UiTheme.Accent, 3);
+            if (b.Text.Length > 0 && b.Note.Length > 0 && b.Icon.Length == 0)   // вторая строка: что кнопка делает
+            {
+                Text two = button.GetComponentInChildren<Text>();
+                two.supportRichText = true;
+                two.text = b.Text + "\n<size=19>" + b.Note + "</size>";
+            }
+            if (b.On || b.Ring) AddOutline(button, UiTheme.Accent, 3);
         }
 
         // Переключатель: надпись слева, тумблер справа.

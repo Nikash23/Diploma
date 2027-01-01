@@ -177,7 +177,7 @@ namespace XrInterior.Mobile
                 ProjectCard(info.Name, SourceIcon(info.Source), SourceName(info.Source) + " · " + info.UpdatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm"),
                     id + info.UpdatedAt.Ticks, () => PlanPicture.Draw(_storage.Read(id), _catalog, PlanWidth, PlanHeight), ar => Open(id, ar));
             }
-            ProjectCard("Google Lab", "building", "Пример, всегда под рукой", "example", ExamplePlan, OpenExample);
+            ProjectCard("Тест", "building", "Пример, всегда под рукой", "example", ExamplePlan, OpenExample);
 
             MobileUi.Button(_listContent, "Загрузить из папки обмена", ImportFiles, false, 110f, "place");
             MobileUi.Label(_listContent, "Файл проекта из очков положите в папку:\n" + Folder("Exchange"), 28, MobileUi.Dim);
@@ -283,7 +283,7 @@ namespace XrInterior.Mobile
                 if (asset == null) throw new ProjectFormatException("пример не найден в приложении.");
                 if (Directory.Exists(ExampleFolder)) Directory.Delete(ExampleFolder, true);
                 var temp = new ProjectService(new ProjectStorage(ExampleFolder));
-                Show(BimProjectBuilder.CreateFromBim(temp, "Google Lab (пример)", BimModel.FromJson(asset.text), _catalog), ar);
+                Show(BimProjectBuilder.CreateFromBim(temp, "Тест (пример)", BimModel.FromJson(asset.text), _catalog), ar);
             }
             catch (Exception ex) { Fail(ex); }
         }
@@ -588,7 +588,7 @@ namespace XrInterior.Mobile
                 MobileUi.Place(box, new Vector2(0f, 0.5f), new Vector2(16f, 0f));
                 MobileUi.SetPicture(box, VariantPlan(v));
                 Line(card, v.Name, 38, Color.white, FontStyle.Bold, 34f, 54f, open);
-                Line(card, "Предметов: " + VariantRules.CountObjects(_project, v) + (open ? " · открыт" : ""), 30, MobileUi.Dim, FontStyle.Normal, 90f, 44f, open);
+                Line(card, "Элементов мебели: " + VariantRules.CountObjects(_project, v) + (open ? " · открыт" : ""), 30, MobileUi.Dim, FontStyle.Normal, 90f, 44f, open);
                 if (open) MobileUi.Place(MobileUi.Icon(card, "check", MobileUi.AccentText, 48f).rectTransform, new Vector2(1f, 0.5f), new Vector2(-24f, 0f));
             }
         }

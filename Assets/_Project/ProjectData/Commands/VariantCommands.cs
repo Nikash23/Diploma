@@ -6,7 +6,8 @@
 //  - Variant.ObjectStates - для каждого предмета: есть ли он в варианте и где стоит.
 //    У закрытых вариантов эти данные точные. У открытого варианта они обновляются в момент ухода из него
 //    (при переключении): пока вариант открыт, правда - в Project.Objects.
-//  - Стены, проёмы, комната и материалы общие для всех вариантов; варианты различаются расстановкой предметов.
+//  - Стены, проёмы и комната общие для всех вариантов; варианты различаются расстановкой предметов и материалами.
+//  - Project.MaterialOverrides - материалы открытого варианта, Variant.Materials - закрытых.
 //  - Новый предмет появляется только в том варианте, где его добавили.
 //
 // Все изменения - команды (undo/redo). Отмена возвращает проект ровно в прежнее состояние: перед изменением
@@ -95,7 +96,56 @@ namespace XrInterior.ProjectData
         public static void CaptureActive(Project project)
         {
             Variant active = Active(project);
-            if (active != null) active.ObjectStates = CaptureStates(project, active);
+            if (active == null) return;
+            active.ObjectStates = CaptureStates(project, active);
+            SplitMaterials(project);
+            active.Materials = MaterialsFor(project, active);
+        }
+
+        /// <summary>
+        /// Старый файл, где материалы были общими: у каждого варианта появляется своя копия нынешних. Вызывается до того, как
+        /// материалы меняются. Возвращает варианты, которым она понадобилась (для отмены).
+        /// </summary>
+        public static List<Variant> SplitMaterials(Project project)
+        {
+            var split = new List<Variant>();
+            foreach (Variant v in project.Variants)
+            {
+                if (v.Materials != null || v.Id == project.ActiveVariantId) continue;
+                v.Materials = MaterialsFor(project, v);
+                split.Add(v);
+            }
+            return split;
+        }
+
+        /// <summary>Копия нынешних материалов: стены и комната целиком, мебель - только та, что есть в варианте.</summary>
+        public static List<MaterialOverride> MaterialsFor(Project project, Variant variant)
+        {
+            var furniture = new HashSet<string>();
+            foreach (PlacedObject o in project.Objects) furniture.Add(o.Id);
+            foreach (PlacedObject o in project.InactiveObjects) furniture.Add(o.Id);
+            foreach (ObjectState s in variant.ObjectStates) if (s.Present) furniture.Remove(s.ObjectId);
+            var copy = new List<MaterialOverride>();   // в furniture остались предметы других вариантов
+            foreach (MaterialOverride m in project.MaterialOverrides) if (m.TargetId == null || !furniture.Contains(m.TargetId)) copy.Add(Copy(m));
+            return copy;
+        }
+
+        private static MaterialOverride Copy(MaterialOverride m)
+        {
+            return new MaterialOverride { TargetId = m.TargetId, Slot = m.Slot, MaterialId = m.MaterialId, UnknownFields = m.UnknownFields };
+        }
+
+        // Стену могли удалить, пока вариант был закрыт: её материал пропускаем.
+        private static void ApplyMaterials(Project project, Variant variant)
+        {
+            if (variant.Materials == null) return;
+            var known = new HashSet<string>();
+            foreach (Room r in project.Rooms) known.Add(r.Id);
+            foreach (Wall w in project.Walls) known.Add(w.Id);
+            foreach (Opening o in project.Openings) known.Add(o.Id);
+            foreach (PlacedObject o in project.Objects) known.Add(o.Id);
+            project.MaterialOverrides.Clear();
+            foreach (MaterialOverride m in variant.Materials) if (m.TargetId != null && known.Contains(m.TargetId)) project.MaterialOverrides.Add(Copy(m));
         }
 
         /// <summary>
@@ -129,6 +179,7 @@ namespace XrInterior.ProjectData
             project.Objects.AddRange(present);
             project.InactiveObjects.Clear();
             project.InactiveObjects.AddRange(absent);
+            ApplyMaterials(project, variant);
         }
     }
 
@@ -153,6 +204,7 @@ namespace XrInterior.ProjectData
         private List<Variant> _variants;
         private Dictionary<Variant, List<ObjectState>> _states;
         private Dictionary<Variant, string> _names;
+        private Dictionary<Variant, List<MaterialOverride>> _materials;
         private string _activeId;
         private List<MaterialOverride> _overrides;
 
@@ -166,6 +218,7 @@ namespace XrInterior.ProjectData
                 _variants = new List<Variant>(p.Variants),
                 _states = new Dictionary<Variant, List<ObjectState>>(),
                 _names = new Dictionary<Variant, string>(),
+                _materials = new Dictionary<Variant, List<MaterialOverride>>(),
                 _activeId = p.ActiveVariantId,
                 _overrides = new List<MaterialOverride>(p.MaterialOverrides)
             };
@@ -175,6 +228,7 @@ namespace XrInterior.ProjectData
             {
                 s._states[v] = v.ObjectStates;
                 s._names[v] = v.Name;
+                s._materials[v] = v.Materials;
             }
             return s;
         }
@@ -197,6 +251,7 @@ namespace XrInterior.ProjectData
             {
                 v.ObjectStates = _states[v];
                 v.Name = _names[v];
+                v.Materials = _materials[v];
             }
             p.ActiveVariantId = _activeId;
             p.MaterialOverrides.Clear();
@@ -293,6 +348,7 @@ namespace XrInterior.ProjectData
             if (_variant == null) _variant = new Variant { Id = _variantId };
             _variant.Name = string.IsNullOrWhiteSpace(_requestedName) ? VariantRules.NextName(project) : _requestedName;
             _variant.ObjectStates = _copyCurrent ? VariantRules.CaptureStates(project, null) : new List<ObjectState>();
+            _variant.Materials = VariantRules.MaterialsFor(project, _variant);   // стены и пол - как в варианте, из которого сделан
             project.Variants.Add(_variant);
 
             VariantRules.ApplyStates(project, _variant);
@@ -382,7 +438,10 @@ namespace XrInterior.ProjectData
             project.InactiveObjects.RemoveAll(o => orphans.Contains(o.Id));
             project.MaterialOverrides.RemoveAll(m => m.TargetId != null && orphans.Contains(m.TargetId));
             foreach (Variant v in project.Variants)
+            {
                 v.ObjectStates = v.ObjectStates.FindAll(s => !orphans.Contains(s.ObjectId));   // новый список
+                if (v.Materials != null) v.Materials = v.Materials.FindAll(m => m.TargetId == null || !orphans.Contains(m.TargetId));
+            }
         }
 
         public void Undo(Project project)

@@ -47,7 +47,14 @@ namespace XrInterior.ProjectData
         public static FootRect ChairZone(FloorItem chair, FloorItem table, ComfortSettings s)
         {
             FootRect c = FootRect.Of(chair);
-            float dx = chair.X - table.X, dz = chair.Z - table.Z;
+            // Считаем от ближайшей к креслу точки стола: у длинного стола крайние кресла далеко от середины.
+            FootRect t = FootRect.Of(table);
+            float fromX = chair.X - table.X, fromZ = chair.Z - table.Z;
+            float a = fromX * t.Cos - fromZ * t.Sin, b = fromX * t.Sin + fromZ * t.Cos;
+            a -= Math.Max(-t.HalfX, Math.Min(t.HalfX, a));
+            b -= Math.Max(-t.HalfZ, Math.Min(t.HalfZ, b));
+            bool inside = Math.Abs(a) + Math.Abs(b) < 0.001f;
+            float dx = inside ? fromX : a * t.Cos + b * t.Sin, dz = inside ? fromZ : -a * t.Sin + b * t.Cos;
             float x = dx * c.Cos - dz * c.Sin, z = dx * c.Sin + dz * c.Cos;   // направление от стола в осях кресла
             FootRect r = c;
             float shiftX = 0f, shiftZ = 0f;
@@ -75,7 +82,7 @@ namespace XrInterior.ProjectData
 
         /// <summary>room, door и items - в одних координатах (см. InRoom).</summary>
         public static ComfortReport Check(IList<PlanPoint> room, DoorSpot door, IList<FloorItem> items, ComfortSettings s,
-            IList<WindowSpot> windows = null)
+            IList<WindowSpot> windows = null, RoomLimits limits = null)
         {
             var report = new ComfortReport();
             float yaw;
@@ -99,10 +106,24 @@ namespace XrInterior.ProjectData
             }
             var spot = new DoorSpot { Clear = door.Clear.ConvertAll(p => RoomAlignment.Rotate(p, yaw)) };
             FootRect entrance = FootRect.FromCorners(spot.Clear);
+            var taken = new List<FootRect>();       // настоящая мебель и колонны
+            var entrances = new List<FootRect> { entrance };
+            if (limits != null)
+            {
+                foreach (FloorItem item in limits.Obstacles)
+                {
+                    FloorItem o = item;
+                    PlanPoint p = RoomAlignment.Rotate(new PlanPoint(o.X, o.Z), yaw);
+                    o.X = p.X; o.Z = p.Z; o.Yaw += yaw;
+                    taken.Add(FootRect.Of(o));
+                }
+                foreach (List<PlanPoint> zone in limits.KeepClear) entrances.Add(FootRect.FromCorners(zone.ConvertAll(p => RoomAlignment.Rotate(p, yaw))));
+            }
 
             for (int i = 0; i < solid.Count; i++)
             {
-                if (furniture[i].Overlaps(entrance, Touch)) report.Fail(solid[i].Id, "Занято место перед дверью: ");
+                if (entrances.Exists(e => furniture[i].Overlaps(e, Touch))) report.Fail(solid[i].Id, "Занято место перед дверью: ");
+                if (taken.Exists(t => furniture[i].Overlaps(t, Touch))) report.Fail(solid[i].Id, "Место уже занято: ");
                 for (int k = i + 1; k < solid.Count; k++)
                     if (furniture[i].Overlaps(furniture[k], Touch) && !SameGroup(solid[i], solid[k])) report.Fail(solid[i].Id, "Предметы пересекаются: ");
             }
@@ -111,9 +132,13 @@ namespace XrInterior.ProjectData
                 if (!NeedsPull(o, s)) continue;
                 FloorItem table;
                 if (o.Group == null || !tables.TryGetValue(o.Group, out table)) { report.Fail(o.Id, "Кресло без своего стола: "); continue; }
+                // Составной стол: кресло относится к ближайшей его части.
+                foreach (FloorItem t in all)
+                    if (t.Group == o.Group && !t.Seat && !t.Flat && PlanGeometry.Dist(t.X, t.Z, o.X, o.Z) < PlanGeometry.Dist(table.X, table.Z, o.X, o.Z)) table = t;
                 FootRect zone = ChairZone(o, table, s);
                 if (!zone.Inside(shape)) report.Fail(o.Id, "За креслом мешает стена: ");
-                if (zone.Overlaps(entrance, Touch)) report.Fail(o.Id, "Кресло отодвигается к двери: ");
+                if (entrances.Exists(e => zone.Overlaps(e, Touch))) report.Fail(o.Id, "Кресло отодвигается к двери: ");
+                if (taken.Exists(t => zone.Overlaps(t, Touch))) report.Fail(o.Id, "За креслом место занято: ");
                 for (int i = 0; i < solid.Count; i++)
                     if (solid[i].Id != o.Id && zone.Overlaps(furniture[i], Touch)) report.Fail(o.Id, "За креслом мешает мебель: ");
                 foreach (KeyValuePair<string, FootRect> other in zones)
@@ -131,6 +156,7 @@ namespace XrInterior.ProjectData
                 if (!o.Opens) continue;
                 FootRect front = FrontZone(o, s);
                 if (!front.Inside(shape)) report.Fail(o.Id, "Перед шкафом стена: ");
+                if (taken.Exists(t => front.Overlaps(t, Touch))) report.Fail(o.Id, "Перед шкафом место занято: ");
                 for (int k = 0; k < solid.Count; k++)
                     if (k != i && front.Overlaps(furniture[k], Touch)) report.Fail(o.Id, "Перед шкафом мешает мебель: ");
                 fronts.Add(new KeyValuePair<string, FootRect>(o.Id, front));
@@ -138,6 +164,7 @@ namespace XrInterior.ProjectData
 
             // Проходы. Сначала - до каких мест можно дойти, потом - насколько широкий человек дойдёт до всех этих мест.
             var walk = new WalkMap(shape, spot, s.Grid);
+            furniture.AddRange(taken);
             walk.Walk(furniture, s.Passage);
             var places = new HashSet<string>();
             var lost = new HashSet<string>();

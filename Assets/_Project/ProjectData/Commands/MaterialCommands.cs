@@ -24,6 +24,7 @@ namespace XrInterior.ProjectData
         private MaterialOverride _removed;
         private int _removedIndex;
         private string _oldMaterialId;
+        private System.Collections.Generic.List<Variant> _split;   // варианты, которые до этого делили материалы с открытым
 
         public SetMaterialCommand(string targetId, string slot, string materialId,
             ICatalogService catalog, string name = null)
@@ -46,6 +47,7 @@ namespace XrInterior.ProjectData
             List<MaterialOverride> list = project.MaterialOverrides;
             int index = list.FindIndex(m => m.TargetId == _targetId && m.Slot == _slot);
 
+            _split = VariantRules.SplitMaterials(project);   // красим только открытый вариант
             _change = Change.None;
             _added = null;
             _removed = null;
@@ -75,6 +77,7 @@ namespace XrInterior.ProjectData
 
         public void Undo(Project project)
         {
+            if (_split != null) foreach (Variant v in _split) v.Materials = null;
             List<MaterialOverride> list = project.MaterialOverrides;
             switch (_change)
             {

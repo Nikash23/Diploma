@@ -51,7 +51,8 @@ namespace XrInterior.ProjectData
                 Scale = source.Scale,
                 Layer = source.Layer,
                 State = StructureRules.IsStructure(source) ? source.State : ElementState.Proposed,
-                GroupId = null
+                GroupId = null,
+                LightOff = source.LightOff
             };
             project.Objects.Add(_copy);
 

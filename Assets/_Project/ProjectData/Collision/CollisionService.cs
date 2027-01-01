@@ -70,7 +70,7 @@ namespace XrInterior.ProjectData
             ICatalogService catalog, IRealityCollisionChecker reality = null, int floor = 1)
         {
             OrientedBox box = ItemBounds.ForItem(item, placement.Position, placement.RotationY, Vec3.One);
-            return CheckBox(project, box, item.Size.Y, null, catalog, reality, floor);
+            return CheckBox(project, box, item, item.Size.Y, null, catalog, reality, floor);
         }
 
         /// <summary>Проверяет предмет, уже стоящий в проекте (себя он не считает).</summary>
@@ -85,11 +85,26 @@ namespace XrInterior.ProjectData
             // (иначе стол из скана всегда «пересекался» бы с настоящим столом, а монитор - со столом под ним). Стены тоже:
             // в скане шкаф может заходить в стену на пару сантиметров. Подвинутая мебель из скана проверяется как обычная (и подсвечивает ту, на которую наехала).
             bool fromScan = ScanRoomBuilder.IsAtScanPlace(project, obj);
-            return CheckBox(project, box, item.Size.Y * System.Math.Abs(obj.Scale.Y), obj.Id, catalog,
+            return CheckBox(project, box, item, item.Size.Y * System.Math.Abs(obj.Scale.Y), obj.Id, catalog,
                 fromScan ? null : reality, floor, fromScan);
         }
 
-        private static CollisionReport CheckBox(Project project, OrientedBox box, float itemHeight,
+        /// <summary>Насколько стул можно задвинуть под стол.</summary>
+        public const float TuckUnder = 0.24f;
+
+        // Стул, задвинутый под стол, - обычное дело, а не ошибка. Если в столе оказалась середина стула, это уже пересечение.
+        private static bool Tucked(CatalogItem a, OrientedBox boxA, CatalogItem b, OrientedBox boxB)
+        {
+            if (IsChair(b) && a.CategoryId == "tables") return Tucked(b, boxB, a, boxA);
+            if (!IsChair(a) || b.CategoryId != "tables") return false;
+            boxA.HalfWidth = System.Math.Max(0.02f, boxA.HalfWidth - TuckUnder);
+            boxA.HalfDepth = System.Math.Max(0.02f, boxA.HalfDepth - TuckUnder);
+            return !boxA.Intersects(boxB);
+        }
+
+        private static bool IsChair(CatalogItem item) { return item.CategoryId == "seating" && System.Math.Max(item.Size.X, item.Size.Z) <= 0.75f; }
+
+        private static CollisionReport CheckBox(Project project, OrientedBox box, CatalogItem item, float itemHeight,
             string ignoreObjectId, ICatalogService catalog, IRealityCollisionChecker reality, int floor,
             bool skipScanObjects = false)
         {
@@ -122,7 +137,7 @@ namespace XrInterior.ProjectData
                 if (itemHeight <= FlatItemMaxHeight || otherHeight <= FlatItemMaxHeight) continue; // ковёр и т. п.
 
                 OrientedBox otherBox = ItemBounds.ForItem(otherItem, other.Position, other.Rotation.Y, other.Scale);
-                if (otherBox.Intersects(box))
+                if (otherBox.Intersects(box) && !Tucked(item, box, otherItem, otherBox))
                     report.Add(new Collision
                     {
                         Kind = CollisionKind.Object,

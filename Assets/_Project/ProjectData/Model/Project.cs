@@ -27,6 +27,16 @@ namespace XrInterior.ProjectData
         public List<Opening> Openings { get; set; } = new List<Opening>();
         public List<PlacedObject> Objects { get; set; } = new List<PlacedObject>();
         public List<ProjectLight> Lights { get; set; } = new List<ProjectLight>();
+        /// <summary>Тип комнаты для готовых наборов мебели (RoomKind: Office, Class, Living, Corridor). null - не выбран.</summary>
+        public string RoomKind { get; set; }
+
+        public bool ShouldSerializeRoomKind() { return !string.IsNullOrEmpty(RoomKind); }
+
+        /// <summary>Время суток (FR-114). null - не меняли, обычный день. В файл null не пишется.</summary>
+        public ProjectLighting Lighting { get; set; }
+
+        public bool ShouldSerializeLighting() { return Lighting != null; }
+
         public List<MaterialOverride> MaterialOverrides { get; set; } = new List<MaterialOverride>();
 
         public List<Variant> Variants { get; set; } = new List<Variant>();

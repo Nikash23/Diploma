@@ -5,7 +5,10 @@
 //  3. От двери проверяем проходы. Кто загораживает дорогу - снимаем, начиная с самого вредного.
 //  4. Всё, что не вошло или было снято, пробуем поставить по одному в другое место. Не вышло - не показываем.
 //  Шкафам нужно место спереди и проход к нему, высокое не встаёт перед окнами.
-//  5. Готовое ещё раз проверяет ComfortCheck.
+//  5. Порядок: все столы вдоль одного направления; стол стоит задней стороной к стене или к другому столу, сторона к стороне.
+//     Соседи в ряду сидят в одну сторону, через стол - лицом друг к другу. Из вариантов лучше тот, где мест больше,
+//     а отдельных групп столов меньше.
+//  6. Готовое ещё раз проверяет ComfortCheck.
 
 using System;
 using System.Collections.Generic;
@@ -16,6 +19,9 @@ namespace XrInterior.ProjectData
     {
         public RoomFitResult Fit;
         public ComfortReport Report;
+        /// <summary>Сколько отдельных групп столов: составленные вплотную считаются за одну.</summary>
+        public int Groups;
+        internal float Rank;
     }
 
     public static class ComfortFit
@@ -43,6 +49,8 @@ namespace XrInterior.ProjectData
             public Box[][] Fronts = new Box[4][];   // перед шкафом: не для мебели, но сюда можно отодвинуть кресло
             public Box[] SolidAll = new Box[4], All = new Box[4];
             public PlanPoint[] Back = new PlanPoint[4];   // куда смотрит спинка
+            public int Desk = -1;                         // номер стола в Solid, если это рабочее место
+            public PlanPoint[] Seat = new PlanPoint[4];   // с какой стороны стола сидят, (0; 0) - с разных
         }
 
         private sealed class Placed
@@ -63,6 +71,9 @@ namespace XrInterior.ProjectData
             public FootRect Door;
             public Box DoorBox;
             public List<FootRect> Windows = new List<FootRect>();
+            public List<FootRect> Doors = new List<FootRect>();       // остальные двери: место перед ними тоже свободно
+            public List<FootRect> Obstacles = new List<FootRect>();   // настоящая мебель и колонны
+            public List<Box> ObstacleBoxes = new List<Box>();
             public PlanPoint DoorCenter;
             public WalkMap Walk;
             public Box Bounds;
@@ -70,11 +81,11 @@ namespace XrInterior.ProjectData
 
         /// <summary>
         /// items и straightYaw - как в RoomFit.Find, corners - углы настоящей комнаты, door - её дверь (DoorSpot.Find),
-        /// windows - окна (WindowSpot.Find), можно без них.
+        /// windows - окна (WindowSpot.Find), можно без них. limits - что в комнате уже занято, null - она пустая.
         /// Лучший вариант первый. Пусто - по правилам не вошёл ни один предмет.
         /// </summary>
         public static List<ComfortResult> Find(IList<FloorItem> items, float straightYaw, IList<PlanPoint> corners, DoorSpot door, ComfortSettings s,
-            IList<WindowSpot> windows = null)
+            IList<WindowSpot> windows = null, RoomLimits limits = null)
         {
             var result = new List<ComfortResult>();
             if (items.Count == 0 || door == null || RoomShape.Problem(corners) != null) return result;
@@ -91,6 +102,16 @@ namespace XrInterior.ProjectData
             space.DoorCenter = RoomAlignment.Rotate(door.Center, roomYaw);
             if (windows != null)
                 foreach (WindowSpot w in windows) space.Windows.Add(FootRect.FromCorners(w.Clear.ConvertAll(p => RoomAlignment.Rotate(p, roomYaw))));
+            if (limits != null)
+            {
+                foreach (FloorItem o in limits.Obstacles)
+                {
+                    FootRect f = FootRect.Of(Turn(o, roomYaw));
+                    space.Obstacles.Add(f);
+                    space.ObstacleBoxes.Add(BoxOf(f));
+                }
+                foreach (List<PlanPoint> zone in limits.KeepClear) space.Doors.Add(FootRect.FromCorners(zone.ConvertAll(p => RoomAlignment.Rotate(p, roomYaw))));
+            }
             space.Walk = new WalkMap(space.Room, spot, s.Grid);
 
             List<Piece> pieces = Pieces(items, straightYaw, s);
@@ -105,15 +126,18 @@ namespace XrInterior.ProjectData
             {
                 List<Placed> placed = starts[i];
                 ClearPaths(placed, space);
+                Tidy(placed, space);
                 Fill(pieces, placed, poses[i], space);
                 if (placed.Count == 0) continue;
                 if (!shown.Add(Look(placed))) continue;
-                ComfortResult r = Finish(items, placed, straightYaw, roomYaw, corners, door, s, windows);
-                if (r != null) result.Add(r);
+                ComfortResult r = Finish(items, placed, straightYaw, roomYaw, corners, door, s, windows, limits);
+                if (r == null) continue;
+                r.Groups = CountGroups(placed, s);
+                r.Rank = r.Report.Workplaces - s.GroupCost * r.Groups;
+                result.Add(r);
             }
-            // Главное - рабочие места, шкафы и телевизоры только при равенстве.
-            result.Sort((a, b) => a.Report.Workplaces != b.Report.Workplaces
-                ? b.Report.Workplaces.CompareTo(a.Report.Workplaces) : b.Fit.Score.CompareTo(a.Fit.Score));
+            // Главное - рабочие места, но не россыпью. Шкафы и телевизоры - только при равенстве.
+            result.Sort((a, b) => a.Rank != b.Rank ? b.Rank.CompareTo(a.Rank) : b.Fit.Score.CompareTo(a.Fit.Score));
             if (result.Count > s.Variants) result.RemoveRange(s.Variants, result.Count - s.Variants);
             return result;
         }
@@ -144,6 +168,7 @@ namespace XrInterior.ProjectData
                 p.Kind = string.Join("+", kinds);
                 p.Flat = p.Items.Count == 1 && items[p.Items[0]].Flat;
                 p.AgainstWall = p.Items.Count == 1 && items[p.Items[0]].AgainstWall;
+                if (p.Items.Exists(i => ComfortCheck.NeedsPull(items[i], s))) p.Desk = p.Items.FindIndex(i => items[i].Group == items[i].Id);
                 p.Tall = p.Items.Exists(i => ComfortCheck.BlocksWindow(items[i], s));
                 for (int t = 0; t < 4; t++)
                 {
@@ -168,6 +193,7 @@ namespace XrInterior.ProjectData
                     p.All[t] = p.SolidAll[t];
                     foreach (Box b in zones) p.All[t] = p.All[t].With(b);
                     foreach (Box b in fronts) p.All[t] = p.All[t].With(b);
+                    if (p.Desk >= 0) p.Seat[t] = SeatSide(p, solid, items);
                     p.Back[t] = RoomAlignment.Rotate(new PlanPoint(0f, -1f), items[p.Items[0]].Yaw + yaw);
                 }
             }
@@ -200,23 +226,35 @@ namespace XrInterior.ProjectData
             {
                 Box m = b.Move(x, z);
                 if (!RoomShape.ContainsRect(space.Inner, m.X0, m.X1, m.Z0, m.Z1)) return false;
-                if (!p.Flat && HitsDoor(m, space)) return false;
+                if (!p.Flat && (HitsDoor(m, space) || HitsObstacle(m, space))) return false;
                 if (p.Tall && space.Windows.Exists(w => w.Overlaps(m.Rect(), 0.004f))) return false;
             }
             foreach (Box b in p.Zones[turn])
             {
                 Box m = b.Move(x, z);
-                if (!RoomShape.ContainsRect(space.Room, m.X0, m.X1, m.Z0, m.Z1) || HitsDoor(m, space)) return false;
+                if (!RoomShape.ContainsRect(space.Room, m.X0, m.X1, m.Z0, m.Z1) || HitsDoor(m, space) || HitsObstacle(m, space)) return false;
             }
             foreach (Box b in p.Fronts[turn])
             {
                 Box m = b.Move(x, z);
-                if (!RoomShape.ContainsRect(space.Room, m.X0, m.X1, m.Z0, m.Z1)) return false;
+                if (!RoomShape.ContainsRect(space.Room, m.X0, m.X1, m.Z0, m.Z1) || HitsObstacle(m, space)) return false;
             }
             return !p.AgainstWall || BackToWall(p, turn, x, z, space);
         }
 
-        private static bool HitsDoor(Box b, Space space) { return b.Overlaps(space.DoorBox) && b.Rect().Overlaps(space.Door, 0.004f); }
+        private static bool HitsDoor(Box b, Space space)
+        {
+            if (b.Overlaps(space.DoorBox) && b.Rect().Overlaps(space.Door, 0.004f)) return true;
+            foreach (FootRect d in space.Doors) if (b.Rect().Overlaps(d, 0.004f)) return true;
+            return false;
+        }
+
+        private static bool HitsObstacle(Box b, Space space)
+        {
+            for (int i = 0; i < space.Obstacles.Count; i++)
+                if (b.Overlaps(space.ObstacleBoxes[i]) && b.Rect().Overlaps(space.Obstacles[i], 0.004f)) return true;
+            return false;
+        }
 
         // За спинкой по всей ширине стена: точки чуть дальше зазора уже вне комнаты.
         private static bool BackToWall(Piece p, int turn, float x, float z, Space space)
@@ -261,6 +299,109 @@ namespace XrInterior.ProjectData
                 }
             }
             return true;
+        }
+
+        // ---------- порядок ----------
+
+        private static PlanPoint SeatSide(Piece p, List<Box> solid, IList<FloorItem> items)
+        {
+            float x = 0f, z = 0f;
+            Box desk = solid[p.Desk];
+            for (int i = 0; i < solid.Count; i++)
+            {
+                if (!items[p.Items[i]].Seat) continue;
+                x += solid[i].X0 + solid[i].X1 - desk.X0 - desk.X1;
+                z += solid[i].Z0 + solid[i].Z1 - desk.Z0 - desk.Z1;
+            }
+            if (Math.Max(Math.Abs(x), Math.Abs(z)) < 0.3f) return new PlanPoint(0f, 0f);   // сидят со всех сторон
+            return Math.Abs(x) > Math.Abs(z) ? new PlanPoint(Math.Sign(x), 0f) : new PlanPoint(0f, Math.Sign(z));
+        }
+
+        // Не смотрится ли стол здесь случайным: вдоль того же направления, что остальные, и не сам по себе посреди комнаты.
+        private static bool InOrder(Piece p, int turn, float x, float z, List<Placed> placed, Placed self, Space space)
+        {
+            if (p.Desk < 0) return true;
+            ComfortSettings s = space.S;
+            Box b = p.Solid[turn][p.Desk].Move(x, z);
+            PlanPoint seat = p.Seat[turn];
+            bool joined = false, backed = false, sided = seat.X != 0f || seat.Z != 0f;
+            foreach (Placed o in placed)
+            {
+                if (o == self || o.Piece.Desk < 0) continue;
+                Box c = o.Solid[o.Piece.Desk];
+                int mine = Along(b), other = Along(c);
+                if (mine != 0 && other != 0 && mine != other) return false;
+                if (!Near(b, c, s.Join)) continue;
+                float alongZ = Common(b.Z0, b.Z1, c.Z0, c.Z1), alongX = Common(b.X0, b.X1, c.X0, c.X1);
+                if (Math.Max(alongX, alongZ) < 0.05f) continue;   // наискосок, как в двойном ряду: не сосед
+                bool inX = alongZ >= s.JoinShare * Math.Min(b.Z1 - b.Z0, c.Z1 - c.Z0);
+                bool inZ = alongX >= s.JoinShare * Math.Min(b.X1 - b.X0, c.X1 - c.X0);
+                if (!inX && !inZ) return false;   // уступом
+                PlanPoint to = o.Piece.Seat[o.Turn];
+                bool known = (seat.X != 0f || seat.Z != 0f) && (to.X != 0f || to.Z != 0f);
+                bool row = inX ? seat.Z != 0f : seat.X != 0f;   // стоят бок о бок
+                if (known && (row ? seat.X != to.X || seat.Z != to.Z : seat.X != -to.X || seat.Z != -to.Z)) return false;
+                joined = true;
+                if (known && !row) backed = true;
+            }
+            // Задняя сторона стола (там монитор) не смотрит в комнату: за ней стена или такой же стол напротив.
+            return sided ? backed || AtWall(b, space, new PlanPoint(-seat.X, -seat.Z)) : joined || AtWall(b, space, new PlanPoint(0f, 0f));
+        }
+
+        // 1 - длинной стороной вдоль X, 2 - вдоль Z, 0 - почти квадратный.
+        private static int Along(Box b)
+        {
+            float x = b.X1 - b.X0, z = b.Z1 - b.Z0;
+            return x > z * 1.1f ? 1 : z > x * 1.1f ? 2 : 0;
+        }
+
+        private static bool Near(Box a, Box b, float gap) { return a.X0 < b.X1 + gap && a.X1 > b.X0 - gap && a.Z0 < b.Z1 + gap && a.Z1 > b.Z0 - gap; }
+
+        // back - какой стороной к стене, (0; 0) - любой.
+        private static bool AtWall(Box b, Space space, PlanPoint back)
+        {
+            float near = space.S.Join, share = space.S.JoinShare;
+            for (int i = 0; i < space.Inner.Count; i++)
+            {
+                PlanPoint p = space.Inner[i], q = space.Inner[(i + 1) % space.Inner.Count];
+                if (back.Z == 0f && Math.Abs(p.X - q.X) < 0.01f && ((back.X <= 0f && Math.Abs(b.X0 - p.X) < near) || (back.X >= 0f && Math.Abs(b.X1 - p.X) < near))
+                    && Common(b.Z0, b.Z1, p.Z, q.Z) >= share * (b.Z1 - b.Z0)) return true;
+                if (back.X == 0f && Math.Abs(p.Z - q.Z) < 0.01f && ((back.Z <= 0f && Math.Abs(b.Z0 - p.Z) < near) || (back.Z >= 0f && Math.Abs(b.Z1 - p.Z) < near))
+                    && Common(b.X0, b.X1, p.X, q.X) >= share * (b.X1 - b.X0)) return true;
+            }
+            return false;
+        }
+
+        // Снимает столы, которые в куске проекта остались сами по себе. Fill попробует поставить их в ряд или к стене.
+        private static void Tidy(List<Placed> placed, Space space)
+        {
+            for (int i = placed.Count - 1; i >= 0; i--)
+            {
+                Placed p = placed[i];
+                if (InOrder(p.Piece, p.Turn, p.X, p.Z, placed, p, space)) continue;
+                placed.RemoveAt(i);
+                i = placed.Count;   // сосед мог остаться один
+            }
+        }
+
+        private static int CountGroups(List<Placed> placed, ComfortSettings s)
+        {
+            List<Placed> left = placed.FindAll(p => p.Piece.Desk >= 0);
+            int count = 0;
+            while (left.Count > 0)
+            {
+                count++;
+                var open = new List<Placed> { left[0] };
+                left.RemoveAt(0);
+                while (open.Count > 0)
+                {
+                    Box b = open[0].Solid[open[0].Piece.Desk];
+                    open.RemoveAt(0);
+                    for (int i = left.Count - 1; i >= 0; i--)
+                        if (Near(b, left[i].Solid[left[i].Piece.Desk], s.Join)) { open.Add(left[i]); left.RemoveAt(i); }
+                }
+            }
+            return count;
         }
 
         private static Placed Put(Piece p, int turn, float x, float z)
@@ -348,9 +489,9 @@ namespace XrInterior.ProjectData
 
         // ---------- проходы ----------
 
-        private static List<FootRect> Furniture(List<Placed> placed, Placed without)
+        private static List<FootRect> Furniture(List<Placed> placed, Placed without, Space space)
         {
-            var result = new List<FootRect>();
+            var result = new List<FootRect>(space.Obstacles);
             foreach (Placed p in placed) if (p != without && !p.Piece.Flat) foreach (Box b in p.Solid) result.Add(b.Rect());
             return result;
         }
@@ -364,7 +505,7 @@ namespace XrInterior.ProjectData
 
         private static bool AllReached(List<Placed> placed, Space space)
         {
-            space.Walk.Walk(Furniture(placed, null), space.S.Passage);
+            space.Walk.Walk(Furniture(placed, null, space), space.S.Passage);
             return placed.TrueForAll(p => CanReach(p, space));
         }
 
@@ -377,7 +518,7 @@ namespace XrInterior.ProjectData
                 float best = -1f;
                 foreach (Placed p in placed)
                 {
-                    space.Walk.Walk(Furniture(placed, p), space.S.Passage);
+                    space.Walk.Walk(Furniture(placed, p, space), space.S.Passage);
                     float area = 0f;
                     foreach (Placed o in placed) if (o != p && CanReach(o, space)) area += o.Piece.Area;
                     if (area <= best) continue;
@@ -408,7 +549,8 @@ namespace XrInterior.ProjectData
         // Сначала - туда, где предмет стоит в проекте.
         private static bool TryPlan(Piece p, List<Placed> placed, Pose plan, Space space)
         {
-            if (!FitsRoom(p, plan.Turn, plan.X, plan.Z, space) || !FitsOthers(p, plan.Turn, plan.X, plan.Z, placed)) return false;
+            if (!FitsRoom(p, plan.Turn, plan.X, plan.Z, space) || !FitsOthers(p, plan.Turn, plan.X, plan.Z, placed)
+                || !InOrder(p, plan.Turn, plan.X, plan.Z, placed, null, space)) return false;
             Placed o = Put(p, plan.Turn, plan.X, plan.Z);
             placed.Add(o);
             if (AllReached(placed, space)) return true;
@@ -440,12 +582,17 @@ namespace XrInterior.ProjectData
                     }
                 foreach (Placed o in placed)
                     foreach (Box q in o.Zones) { xs.Add(q.X1 - a.X0); xs.Add(q.X0 - a.X1); zs.Add(q.Z1 - a.Z0); zs.Add(q.Z0 - a.Z1); }
+                foreach (Box q in space.ObstacleBoxes)
+                {
+                    xs.Add(q.X1 - a.X0); xs.Add(q.X0 - a.X1); xs.Add(q.X1 + passage - b.X0); xs.Add(q.X0 - passage - b.X1);
+                    zs.Add(q.Z1 - a.Z0); zs.Add(q.Z0 - a.Z1); zs.Add(q.Z1 + passage - b.Z0); zs.Add(q.Z0 - passage - b.Z1);
+                }
                 xs.RemoveAll(x => !InsideX(p, turn, x, space));
                 xs = Distinct(xs, 0.02f); zs = Distinct(zs, 0.02f);
                 foreach (float x in xs)
                     foreach (float z in zs)
                     {
-                        if (!FitsOthers(p, turn, x, z, placed) || !FitsRoom(p, turn, x, z, space)) continue;
+                        if (!FitsOthers(p, turn, x, z, placed) || !InOrder(p, turn, x, z, placed, null, space) || !FitsRoom(p, turn, x, z, space)) continue;
                         poses.Add(new Pose { Turn = turn, X = x, Z = z, Score = Snug(b.Move(x, z), placed, space) });
                     }
             }
@@ -507,7 +654,7 @@ namespace XrInterior.ProjectData
 
         // Большинство предметов стоят, как в проекте, одним куском: его положение и берём за общее, остальные записываем в Moved.
         private static ComfortResult Finish(IList<FloorItem> items, List<Placed> placed, float straightYaw, float roomYaw,
-            IList<PlanPoint> corners, DoorSpot door, ComfortSettings s, IList<WindowSpot> windows)
+            IList<PlanPoint> corners, DoorSpot door, ComfortSettings s, IList<WindowSpot> windows, RoomLimits limits)
         {
             while (placed.Count > 0)
             {
@@ -529,7 +676,7 @@ namespace XrInterior.ProjectData
                         fit.Moved[o.Id] = new ItemPlace { X = q.X, Z = q.Z, Yaw = o.Yaw + yaw - fit.Yaw };
                     }
                 }
-                ComfortReport report = ComfortCheck.Check(corners, door, ComfortCheck.InRoom(items, fit), s, windows);
+                ComfortReport report = ComfortCheck.Check(corners, door, ComfortCheck.InRoom(items, fit), s, windows, limits);
                 if (report.Problems.Count == 0) return new ComfortResult { Fit = fit, Report = report };
                 // Сюда попадаем, только если две проверки разошлись: нарушителя не показываем.
                 if (placed.RemoveAll(p => p.Piece.Items.Exists(i => report.Bad.Contains(items[i].Id))) == 0) return null;

@@ -426,7 +426,7 @@ namespace XrInterior.Mobile
             _windows = null;
             _comfort = false;
             _ar.Hold();
-            // Дверь нужна обоим режимам: иначе «Максимум» может закрыть её шкафом. Окна спросим, когда включат «Удобно».
+            // Дверь нужна обоим режимам: иначе «Максимум» может закрыть её шкафом. Сразу после неё спросим про окна.
             AskDoor();
             Debug.Log("[AR] shape " + string.Join(" ", _shape.ConvertAll(p => "(" + p.X.ToString("F3") + ", " + p.Z.ToString("F3") + ")")) + " wrong " + wrong + " miss " + miss.ToString("F2"));
             if (wrong < 0) return;
@@ -497,7 +497,7 @@ namespace XrInterior.Mobile
                 return;
             }
             _door = spot;
-            if (_comfort && _windows == null) { AskWindows(); return; }
+            if (_windows == null) { AskWindows(); return; }
             StopAlign();
             FitRoom();
             RefreshBars();
@@ -551,6 +551,7 @@ namespace XrInterior.Mobile
         private void SkipDoor()
         {
             if (_door == null) _comfort = false;   // без двери проходы считать неоткуда
+            if (_windows == null) { AskWindows(); return; }
             StopAlign();
             FitRoom();
             RefreshBars();
@@ -599,7 +600,7 @@ namespace XrInterior.Mobile
             List<WindowSpot> windows, ComfortSettings rules)
         {
             var r = new Fits();
-            foreach (RoomFitResult f in RoomFit.Find(items, yaw, shape, door == null ? null : new[] { door.Clear }))
+            foreach (RoomFitResult f in RoomFit.Find(items, yaw, shape, door == null ? null : new[] { door.Clear }, windows, rules.BlocksWindow))
             {
                 r.Max.Add(f);
                 r.MaxReports.Add(door == null ? null : ComfortCheck.Check(shape, door, ComfortCheck.InRoom(items, f), rules, windows));
@@ -690,8 +691,8 @@ namespace XrInterior.Mobile
             if (_door == null) MobileUi.Label(_bottom, "Дверь не отмечена: мебель может её закрыть.", 34, Problem, FontStyle.Normal, TextAnchor.MiddleCenter);
             if (_fitNote != null) MobileUi.Label(_bottom, _fitNote, 34, Problem, FontStyle.Normal, TextAnchor.MiddleCenter);
             RectTransform row = MobileUi.Row(_bottom);
-            MobileUi.Choice(row, "Максимум", () => ShowMode(false), !_comfort);
             MobileUi.Choice(row, "Удобно", () => ShowMode(true), _comfort);
+            MobileUi.Choice(row, "Максимум", () => ShowMode(false), !_comfort);
             if (Rooms.Count > 1) MobileUi.Button(row, "Вариант " + (_roomIndex + 1) + " из " + Rooms.Count, NextRoomFit);
         }
 

@@ -49,6 +49,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         public string Value = "";        // Stepper: показанное значение
         public Color Tint = Color.gray;  // ColorLine и Swatch: цвет
         public bool Enabled = true;
+        public bool Ring;                // Button: голубая рамка, главная из соседних кнопок
         public bool On;                  // Header: раздел открыт; Button: подсвечена; Swatch: текущий материал; Check: включён
         public Action Action;            // нажатие (у Stepper - кнопка «-»)
         public Action Action2;           // только Stepper: кнопка «+»
@@ -190,7 +191,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (Tone != other.Tone || Icon != other.Icon) return false;
             if (Note != other.Note || Badge != other.Badge || Picture != other.Picture) return false;
             if (Width != other.Width || Height != other.Height) return false;
-            if (Tint != other.Tint || Enabled != other.Enabled || On != other.On) return false;
+            if (Tint != other.Tint || Enabled != other.Enabled || On != other.On || Ring != other.Ring) return false;
             if ((Action != null) != (other.Action != null) || (Action2 != null) != (other.Action2 != null)) return false;
             return SameBlocks(Cells, other.Cells);
         }

@@ -62,6 +62,31 @@ namespace XrInterior.ProjectData.UnityIntegration
             renderer.material.color = color;   // .material делает копию, общий материал не меняется
         }
 
+        private static readonly Dictionary<Color, Material> Colors = new Dictionary<Color, Material>();
+
+        /// <summary>Одноцветный материал, общий для всех, кто попросил этот цвет. null - нет SurfaceBase.</summary>
+        public static Material Plain(Color color)
+        {
+            Material m;
+            if (Colors.TryGetValue(color, out m) && m != null) return m;
+            if (_base == null) _base = Resources.Load<Material>("SurfaceBase");
+            if (_base == null) return null;
+            m = new Material(_base) { name = "Цвет", color = color };
+            Colors[color] = m;
+            return m;
+        }
+
+        /// <summary>
+        /// Ставит модель предмета. Диван при импорте повернули спинкой вперёд (спинка должна быть со стороны -Z), поэтому
+        /// он стоял лицом к стене. Исправляем здесь, чтобы не импортировать модели заново.
+        /// </summary>
+        public static GameObject Spawn(GameObject prefab, Transform root, string catalogId)
+        {
+            GameObject model = Object.Instantiate(prefab, root, false);
+            if (catalogId == "sofa_3seat_01") model.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * model.transform.localRotation;
+            return model;
+        }
+
         /// <summary>
         /// Красит поверхность: текстурным материалом, если он есть (копия с повтором текстуры tiling раз),
         /// иначе условным цветом.

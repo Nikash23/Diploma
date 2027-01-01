@@ -7,7 +7,7 @@
 //    стоит; отвернулся или отошёл - плавно догоняет. «Стоять на месте»: зовёт её левая ≡ (M на клавиатуре).
 //    «Закрепить на руке»: всё меню уменьшается и крепится над левым контроллером.
 // Под каждым окном ручка: луч, зажатый триггер - и окно едет за лучом, поворачиваясь к пользователю. Руку вперёд - дальше,
-// на себя - ближе. За ручку верхней строки едет вся раскрытая раскладка. Место полоски запоминается.
+// на себя - ближе. Каждое окно двигается отдельно. Место полоски запоминается.
 // Кнопка ≡ (M): меню не перед глазами - ставит его перед пользователем, иначе прячет.
 
 using UnityEngine;
@@ -337,8 +337,7 @@ namespace XrInterior.EditorXR
             Vector3 look = point + Vector3.up * (rect.rect.height * 0.5f * scale) - eyes, flat = look;
             flat.y = 0f;
             if (flat.magnitude < 0.25f) return;   // прямо над головой или под ногами: некуда повернуть
-            bool whole = island == _header;
-            Quaternion turn = Quaternion.Slerp(rect.rotation, Quaternion.LookRotation(whole ? flat : look, Vector3.up), turnShare);
+            Quaternion turn = Quaternion.Slerp(rect.rotation, Quaternion.LookRotation(look, Vector3.up), turnShare);
 
             if (island == _strip)
             {
@@ -352,14 +351,6 @@ namespace XrInterior.EditorXR
                 return;
             }
             Vector3 position = point - turn * (grip * scale);
-            if (whole)
-            {
-                // Строка сверху держит всю раскладку: двигаем опору так, чтобы строка попала на место.
-                _stage.rotation = turn;
-                _stage.position = position - turn * (rect.localPosition * _stageFit);
-                _stageMoved = true;
-                return;
-            }
             rect.rotation = turn;
             rect.position = position;
             island.Moved = true;

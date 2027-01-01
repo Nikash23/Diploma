@@ -20,7 +20,7 @@ namespace XrInterior.ProjectData.UnityIntegration
     {
         private enum NewSource { Template, Scan, Bim }
         private bool _wizardNewScan = true;
-        private enum KeyboardTarget { None, NewName, Rename, Search, ItemSearch }
+        private enum KeyboardTarget { None, NewName, Rename, Search, ItemSearch, RenameVariant }
         private enum WizardStep { Name, Source, Template, Size, Scan, Bim }
 
         // Список проектов читается с диска целиком, поэтому не на каждую перерисовку меню (10 раз в секунду),
@@ -42,6 +42,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         private bool _wizard;
         private string _newName = "";
         private NewSource _newSource = NewSource.Template;
+        private RoomKind? _newKind;      // тип комнаты для готовой мебели; null - не выбран
         private WizardStep _step = WizardStep.Name;
         private string _deleteId;
         private string _pickedId;       // выбранная карточка; null - открытый проект
@@ -260,6 +261,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             _step = WizardStep.Name;
             _deleteId = null;
             _newSource = NewSource.Template;
+            _newKind = null;
             _newName = "Проект " + DateTime.Now.ToString("dd.MM HH:mm");
             StartKeyboard(KeyboardTarget.NewName, _newName, null);
         }
@@ -314,6 +316,19 @@ namespace XrInterior.ProjectData.UnityIntegration
                         SourceCard(NewSource.Template, "Шаблон помещения", "Выбрать форму комнаты и задать размеры", "template"),
                         SourceCard(NewSource.Scan, "Сканирование", "Построить комнату, в которой вы стоите", "camera"),
                         SourceCard(NewSource.Bim, "BIM-модель", "Взять готовое помещение здания", "building")));
+                    m.Add(MenuBlock.Status("Какая это комната?"));
+                    foreach (bool work in new[] { true, false })
+                    {
+                    var kinds = new List<MenuBlock>();
+                    foreach (RoomKind kind in RoomKits.All)
+                    {
+                        if (RoomKits.IsWork(kind) != work) continue;
+                        RoomKind k = kind;
+                        kinds.Add(MenuBlock.Button(RoomKits.NameOf(k), () => _newKind = _newKind == k ? (RoomKind?)null : k, true, _newKind == k));
+                    }
+                    m.Add(MenuBlock.Row(kinds.ToArray()));
+                    }
+                    m.Add(MenuBlock.Label("От этого зависит, какую мебель предложит кнопка «Удобно». Можно не выбирать и решить потом."));
                     next = MenuBlock.Button("Далее", () => _step = _newSource == NewSource.Scan ? WizardStep.Scan
                         : _newSource == NewSource.Bim ? WizardStep.Bim : WizardStep.Template).As(MenuTone.Primary, "next");
                     break;
@@ -390,7 +405,7 @@ namespace XrInterior.ProjectData.UnityIntegration
         {
             MenuBlock card = MenuBlock.Card(title, note, _newSource == source, () => _newSource = source);
             card.Icon = icon;
-            card.Height = 240f;
+            card.Height = 180f;
             return card;
         }
 
@@ -479,6 +494,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 _pickedId = null;
                 _projectList = null;
                 OpenProject(created.Id);
+                SaveRoomKind();
                 OpenTab(TabEdit);
                 _status = "Создан проект «" + created.Name + "».";
             }
@@ -487,6 +503,13 @@ namespace XrInterior.ProjectData.UnityIntegration
                 _projects.ProjectChanged += Rebuild;
                 _status = "Не удалось создать проект: " + ex.Message;
             }
+        }
+
+        private void SaveRoomKind()
+        {
+            if (!_newKind.HasValue || _projects.Current == null) return;
+            _projects.Current.RoomKind = _newKind.Value.ToString();
+            _projects.MarkChanged();
         }
 
         // Проект по снимку (настоящему или примеру): помещение строит CreateFromScan.
@@ -507,6 +530,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             _pickedId = null;
             _projectList = null;
             OpenProject(created.Id);
+            SaveRoomKind();
             OpenTab(TabEdit);
             _status = "Создан проект «" + created.Name + "»." + (_projects.LastScanBuild != null ? " " + _projects.LastScanBuild.Summary() : "");
         }
@@ -566,8 +590,8 @@ namespace XrInterior.ProjectData.UnityIntegration
         // Экран с полем и клавиатурой: поиск и переименование.
         private void AddKeyboardScreen(MenuModel menu)
         {
-            bool search = _kbTarget != KeyboardTarget.Rename;
-            menu.Title = _kbTarget == KeyboardTarget.ItemSearch ? "Поиск мебели" : search ? "Поиск проектов" : "Переименовать проект";
+            bool variant = _kbTarget == KeyboardTarget.RenameVariant, search = _kbTarget != KeyboardTarget.Rename && !variant;
+            menu.Title = _kbTarget == KeyboardTarget.ItemSearch ? "Поиск мебели" : variant ? "Переименовать вариант" : search ? "Поиск проектов" : "Переименовать проект";
             menu.Body.Add(MenuBlock.Field(_kbText + "|", true, search ? "search" : "edit"));
             var keys = new List<MenuBlock>();
             AddKeys(keys);
@@ -633,6 +657,7 @@ namespace XrInterior.ProjectData.UnityIntegration
                 return;
             }
             if (text.Length == 0) return;
+            if (target == KeyboardTarget.RenameVariant) { RenameVariant(_renameId, text); return; }
 
             if (target == KeyboardTarget.NewName)
             {

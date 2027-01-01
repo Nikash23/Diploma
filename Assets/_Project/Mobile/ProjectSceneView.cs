@@ -220,7 +220,7 @@ namespace XrInterior.Mobile
             GameObject prefab = item != null && rule == PlacementRule.Floor ? ContentLibrary.GetPrefab(item.PrefabKey) : null;
             if (prefab != null)
             {
-                GameObject model = Object.Instantiate(prefab, root.transform, false);
+                GameObject model = ContentLibrary.Spawn(prefab, root.transform, item.Id);
                 model.transform.localScale = Vector3.Scale(model.transform.localScale, scale);
                 foreach (Collider c in model.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(c);
                 if (materialId != null)
@@ -228,7 +228,7 @@ namespace XrInterior.Mobile
                         Dress(r, materialId);
                 else FurnitureLook.Apply(model, root.transform);
             }
-            else
+            else if (ItemLook.Draw(root.transform, item, scale, materialId) == null)
             {
                 GameObject block = Box(root.transform, center, size);
                 Object.DestroyImmediate(block.GetComponent<Collider>());

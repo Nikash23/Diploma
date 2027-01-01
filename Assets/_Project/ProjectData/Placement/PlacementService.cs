@@ -91,7 +91,7 @@ namespace XrInterior.ProjectData
                 CatalogId = item.Id,
                 Position = placement.Position,
                 Rotation = new Vec3(0f, placement.RotationY, 0f),
-                Layer = LayerIds.Furniture,
+                Layer = item.CategoryId == LightingRules.Category ? LayerIds.Lighting : LayerIds.Furniture,
                 State = state
             };
         }

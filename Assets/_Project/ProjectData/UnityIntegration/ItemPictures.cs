@@ -21,17 +21,18 @@ namespace XrInterior.ProjectData.UnityIntegration
             if (Ready.TryGetValue(item.Id, out picture) || !mayDraw) return picture;
 
             GameObject prefab = ContentLibrary.GetPrefab(item.PrefabKey);
-            if (prefab != null)
+            if (prefab != null || ItemLook.Has(item.Id))
             {
                 mayDraw = false;
-                try { picture = Shoot(prefab); }
+                // Снимаем всегда при дневном свете: в проекте сейчас может быть ночь.
+                try { using (new ProjectPreview.PlainLight()) picture = Shoot(prefab, item); }
                 catch (Exception ex) { Debug.LogWarning("Картинка для «" + item.Name + "» не снята: " + ex.Message); }
             }
             Ready[item.Id] = picture;   // запоминаем и неудачу, чтобы не пробовать снова
             return picture;
         }
 
-        private static Texture2D Shoot(GameObject prefab)
+        private static Texture2D Shoot(GameObject prefab, CatalogItem item)
         {
             var root = new GameObject("Съёмка для каталога");
             RenderTexture target = null;
@@ -39,7 +40,7 @@ namespace XrInterior.ProjectData.UnityIntegration
             try
             {
                 root.transform.position = Studio;
-                GameObject model = UnityEngine.Object.Instantiate(prefab, root.transform, false);
+                GameObject model = prefab != null ? ContentLibrary.Spawn(prefab, root.transform, item.Id) : ItemLook.Draw(root.transform, item, Vector3.one, null);
                 foreach (Collider c in model.GetComponentsInChildren<Collider>()) UnityEngine.Object.DestroyImmediate(c);
 
                 Renderer[] parts = model.GetComponentsInChildren<Renderer>();
@@ -75,7 +76,7 @@ namespace XrInterior.ProjectData.UnityIntegration
 
                 RenderTexture.active = target;
                 var picture = new Texture2D(Size, Size, TextureFormat.RGBA32, true);
-                picture.name = "Каталог: " + prefab.name;
+                picture.name = "Каталог: " + item.Id;
                 picture.hideFlags = HideFlags.HideAndDontSave;
                 picture.wrapMode = TextureWrapMode.Clamp;
                 picture.ReadPixels(new Rect(0f, 0f, Size, Size), 0, 0);

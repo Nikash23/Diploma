@@ -13,6 +13,18 @@
       "name": "Хранение"
     },
     {
+      "id": "beds",
+      "name": "Кровати"
+    },
+    {
+      "id": "kitchen",
+      "name": "Кухня"
+    },
+    {
+      "id": "bath",
+      "name": "Ванная"
+    },
+    {
       "id": "lighting",
       "name": "Освещение"
     },
@@ -418,6 +430,326 @@
       ],
       "placement": "floor",
       "alignToWall": true
+    },
+    {
+      "id": "bed_double_01",
+      "name": "Кровать двуспальная",
+      "categoryId": "beds",
+      "size": {
+        "x": 1.7,
+        "y": 0.95,
+        "z": 2.1
+      },
+      "prefabKey": "furniture/bed_double_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "bed_single_01",
+      "name": "Кровать односпальная",
+      "categoryId": "beds",
+      "size": {
+        "x": 0.95,
+        "y": 0.85,
+        "z": 2.05
+      },
+      "prefabKey": "furniture/bed_single_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "nightstand_01",
+      "name": "Тумбочка прикроватная",
+      "categoryId": "beds",
+      "size": {
+        "x": 0.45,
+        "y": 0.5,
+        "z": 0.4
+      },
+      "prefabKey": "furniture/nightstand_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "dresser_01",
+      "name": "Комод",
+      "categoryId": "storage",
+      "size": {
+        "x": 1.2,
+        "y": 0.85,
+        "z": 0.48
+      },
+      "prefabKey": "furniture/dresser_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "toy_box_01",
+      "name": "Ящик для игрушек",
+      "categoryId": "storage",
+      "size": {
+        "x": 0.8,
+        "y": 0.45,
+        "z": 0.42
+      },
+      "prefabKey": "furniture/toy_box_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "bench_01",
+      "name": "Скамья",
+      "categoryId": "seating",
+      "size": {
+        "x": 1.1,
+        "y": 0.45,
+        "z": 0.38
+      },
+      "prefabKey": "furniture/bench_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "table_meeting_01",
+      "name": "Стол для переговоров",
+      "categoryId": "tables",
+      "size": {
+        "x": 2.4,
+        "y": 0.75,
+        "z": 1.2
+      },
+      "prefabKey": "furniture/table_meeting_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "kitchen_base_01",
+      "name": "Кухонная тумба",
+      "categoryId": "kitchen",
+      "size": {
+        "x": 0.6,
+        "y": 0.9,
+        "z": 0.6
+      },
+      "prefabKey": "furniture/kitchen_base_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "kitchen_sink_01",
+      "name": "Мойка",
+      "categoryId": "kitchen",
+      "size": {
+        "x": 0.6,
+        "y": 0.9,
+        "z": 0.6
+      },
+      "prefabKey": "furniture/kitchen_sink_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "kitchen_stove_01",
+      "name": "Плита",
+      "categoryId": "kitchen",
+      "size": {
+        "x": 0.6,
+        "y": 0.9,
+        "z": 0.6
+      },
+      "prefabKey": "furniture/kitchen_stove_01",
+      "allowedMaterialIds": [],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "fridge_01",
+      "name": "Холодильник",
+      "categoryId": "kitchen",
+      "size": {
+        "x": 0.6,
+        "y": 1.9,
+        "z": 0.65
+      },
+      "prefabKey": "furniture/fridge_01",
+      "allowedMaterialIds": [],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "kitchen_wall_01",
+      "name": "Навесной шкаф",
+      "categoryId": "kitchen",
+      "size": {
+        "x": 0.6,
+        "y": 0.7,
+        "z": 0.35
+      },
+      "prefabKey": "furniture/kitchen_wall_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "wall",
+      "alignToWall": false,
+      "mountHeight": 1.8
+    },
+    {
+      "id": "toilet_01",
+      "name": "Унитаз",
+      "categoryId": "bath",
+      "size": {
+        "x": 0.4,
+        "y": 0.8,
+        "z": 0.68
+      },
+      "prefabKey": "furniture/toilet_01",
+      "allowedMaterialIds": [],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "washbasin_01",
+      "name": "Умывальник",
+      "categoryId": "bath",
+      "size": {
+        "x": 0.6,
+        "y": 0.85,
+        "z": 0.48
+      },
+      "prefabKey": "furniture/washbasin_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "bathtub_01",
+      "name": "Ванна",
+      "categoryId": "bath",
+      "size": {
+        "x": 1.7,
+        "y": 0.58,
+        "z": 0.75
+      },
+      "prefabKey": "furniture/bathtub_01",
+      "allowedMaterialIds": [],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "shower_01",
+      "name": "Душевая кабина",
+      "categoryId": "bath",
+      "size": {
+        "x": 0.9,
+        "y": 2.1,
+        "z": 0.9
+      },
+      "prefabKey": "furniture/shower_01",
+      "allowedMaterialIds": [],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "washer_01",
+      "name": "Стиральная машина",
+      "categoryId": "bath",
+      "size": {
+        "x": 0.6,
+        "y": 0.85,
+        "z": 0.6
+      },
+      "prefabKey": "furniture/washer_01",
+      "allowedMaterialIds": [],
+      "placement": "floor",
+      "alignToWall": true
+    },
+    {
+      "id": "mirror_wall_01",
+      "name": "Зеркало",
+      "categoryId": "decor",
+      "size": {
+        "x": 0.6,
+        "y": 0.9,
+        "z": 0.03
+      },
+      "prefabKey": "furniture/mirror_wall_01",
+      "allowedMaterialIds": [],
+      "placement": "wall",
+      "alignToWall": false,
+      "mountHeight": 1.5
+    },
+    {
+      "id": "tv_wall_01",
+      "name": "Экран на стене",
+      "categoryId": "decor",
+      "size": {
+        "x": 1.45,
+        "y": 0.84,
+        "z": 0.06
+      },
+      "prefabKey": "furniture/tv_wall_01",
+      "allowedMaterialIds": [],
+      "placement": "wall",
+      "alignToWall": false,
+      "mountHeight": 1.5
+    },
+    {
+      "id": "coat_rack_wall_01",
+      "name": "Вешалка",
+      "categoryId": "decor",
+      "size": {
+        "x": 1.0,
+        "y": 0.3,
+        "z": 0.12
+      },
+      "prefabKey": "furniture/coat_rack_wall_01",
+      "allowedMaterialIds": [
+        "mat_wood_oak_01",
+        "mat_wood_walnut_01"
+      ],
+      "placement": "wall",
+      "alignToWall": false,
+      "mountHeight": 1.65
     },
     {
       "id": "scan_object_01",
